@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" translate="no" class="notranslate">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hams & Neck</title>
+<meta name="claude:search" content="Interactive 3D head and neck anatomy atlas in English. Rotate the model, tap a structure to see its name, hide, fade or isolate it, switch layers, cut the head, search, and open views that follow a textbook chapter by chapter. Similar to a 3D anatomy learning app.">
+<meta name="description" content="Free 3D head and neck anatomy. Rotate it, tap any structure, peel the layers.">
+<meta name="theme-color" content="#0A2F2C">
+<!--PWA-->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Marcellus&display=swap" media="print" onload="this.media='all'">
+<style>
+:root { --paper: #F7F9F6; --fill: #E4EBE6; --line: #D3DDD6; --ink: #0F2F2C; --ink2: #48625D; --act: #0F6B5E; --glass: #06211fcc; --sel: #00E5D0; --title: Marcellus, Optima, "Palatino Linotype", Georgia, serif; --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: max(12px, env(safe-area-inset-top, 0px)); --dock: 64px }
+* { box-sizing: border-box; min-width: 0 }
+[hidden] { display: none !important }
+html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none }
+body { background: #0A2F2C radial-gradient(ellipse 95% 66% at var(--cx, 50%) 42%, #6E8580 0, #3F5854 36%, #1B302D 72%, #0C1A19 100%) fixed; color: var(--ink); font: 16px/1.5 "Hanken Grotesk", "Segoe UI", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100% }
+body > canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: 0 }
+button, input { font: inherit; color: inherit } button { cursor: pointer; border: 0; background: none; padding: 0; touch-action: manipulation }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--sel); outline-offset: 2px }
+button:disabled { opacity: .4; cursor: default }
+ul { list-style: none; margin: 0; padding: 0 }
+h1, h2, #name, #mname, #qtext { font-family: var(--title); font-weight: 400; letter-spacing: -.005em; text-wrap: balance }
+svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+
+/* ---------- on the model: title, search, quiz, chips ---------- */
+.top { position: fixed; top: var(--safe-t); inset-inline: 16px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; color: #fff }
+.top > * { pointer-events: auto }
+h1 { margin: 0; line-height: 1.1 } #homebtn { text-align: start; min-height: 44px; font: inherit; font-size: clamp(18px, 5.55vw, 23px); white-space: nowrap; line-height: 1.1; text-shadow: 0 1px 10px #051A19 } h1 small { display: block; font: 400 13px/1.3 "Hanken Grotesk", "Segoe UI", sans-serif; color: #D5E6E1; letter-spacing: 0; margin-top: 2px }
+.tops { display: flex; gap: 8px } @media (max-width: 349px) { .tops svg { display: none } .tops .go { padding: 0 13px } }
+.go, #draw, #legend button, #chip, .chip, #toast, #busy, .via { background: var(--glass); color: #fff; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px) }
+.go { min-height: 44px; padding: 0 15px 0 12px; border-radius: 14px; font-weight: 600; display: flex; align-items: center; gap: 7px } .go svg { width: 20px; height: 20px; flex: none } .go[aria-expanded=true] { background: var(--paper); color: var(--ink) }
+#chip, .chip { position: fixed; top: calc(var(--safe-t) + 54px); inset-inline-start: 14px; max-width: calc(100vw - 28px); min-height: 44px; padding: 6px 15px; border-radius: 14px; display: flex; gap: 10px; align-items: center; font-size: 15px; text-align: start } #chip span { color: #C6DAD5; white-space: nowrap } #chip b, .chip b { color: #7FF0E2; font-weight: 600 }
+#legend { position: fixed; top: calc(var(--safe-t) + 106px); inset-inline: 0; display: none; gap: 6px; overflow-x: auto; padding: 0 14px; scrollbar-width: none } #legend button { flex: none; min-height: 40px; padding: 0 12px; border-radius: 12px; font-size: 14px; display: flex; align-items: center } #legend .dot { margin-inline-end: 7px; width: 10px; height: 10px } #legend button[aria-pressed=false] { opacity: .5; text-decoration: line-through }
+body.has-marks #legend { display: flex } body.has-sheet #legend, body.has-card #legend, body.has-mark #legend, body.quiz #legend { display: none }
+#toast, #busy { position: fixed; z-index: 8; top: calc(var(--safe-t) + 112px); inset-inline: 0; margin: auto; width: fit-content; max-width: 88vw; padding: 10px 17px; border-radius: 14px; font-size: 15px }
+#tag { position: fixed; left: 0; top: 0; background: var(--sel); color: #06302C; font-weight: 700; font-size: 15px; padding: 4px 11px; border-radius: 10px; pointer-events: none; white-space: nowrap }
+.via { position: fixed; left: 0; top: 0; display: flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 12px 0 9px; border-radius: 17px; font-size: 14px; font-weight: 600; white-space: nowrap; will-change: transform } .via[data-off] { visibility: hidden }
+.rng { flex: none; width: 13px; height: 13px; border-radius: 50%; border: 3px solid var(--sel) } .panel .rng { border-color: var(--act) }
+#draw { position: fixed; right: max(12px, env(safe-area-inset-right)); top: 36%; width: 58px; min-height: 58px; border-radius: 18px; font-size: 13px; line-height: 1.2; display: grid; place-content: center; justify-items: center; gap: 2px } #draw svg, #inkbar svg { width: 23px; height: 23px }
+
+/* ---------- dock and layer tiles ---------- */
+.dock { position: fixed; bottom: calc(10px + var(--safe-b)); inset-inline: 10px; margin: auto; max-width: 520px; height: var(--dock); display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; padding: 5px; border-radius: 22px; background: var(--glass); color: #E6F1EE; -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px) }
+.dock button { border-radius: 17px; font-size: 13px; font-weight: 500; line-height: 1.2; display: grid; place-content: center; justify-items: center; gap: 3px; min-height: 52px; transition: background .18s, color .18s } .dock svg { width: 23px; height: 23px } .dock button[aria-expanded=true] { background: var(--paper); color: var(--ink) }
+#quick { position: fixed; bottom: calc(10px + var(--safe-b) + var(--dock) + 8px); inset-inline: 0; display: flex; gap: 6px; overflow-x: auto; padding: 0 10px; scrollbar-width: none; scroll-snap-type: x proximity } #quick::-webkit-scrollbar { display: none }
+#quick button { flex: none; width: 72px; padding: 5px 0 7px; border-radius: 18px; background: var(--glass); color: #DCEAE6; font-size: 13px; line-height: 1.2; transition: background .18s, color .18s; scroll-snap-align: center } #quick button[data-marks], #quick button[data-cut] { width: 82px } #quick img, #quick svg { display: block; width: 52px; height: 52px; margin: 0 auto 2px } #quick button[aria-pressed=true] { background: var(--paper); color: var(--ink); font-weight: 600 } #quick button[aria-pressed=false] img { opacity: .82 }
+body.has-sheet #quick, body.has-card #quick, body.has-mark #quick { display: none }
+
+/* ---------- panels ---------- */
+.panel { position: fixed; bottom: calc(10px + var(--safe-b) + var(--dock) + 8px); inset-inline: 10px; margin: auto; max-width: 560px; background: var(--paper); border-radius: 24px; box-shadow: 0 18px 50px #03141399; animation: rise .26s cubic-bezier(.2, .8, .3, 1) } @keyframes rise { from { transform: translateY(18px); opacity: 0 } }
+.sheet { max-height: 56dvh; display: flex; flex-direction: column; overflow: hidden }
+.sheet > header { display: flex; justify-content: space-between; align-items: center; padding: 10px 20px 6px } h2 { font-size: 25px; line-height: 1.2; margin: 0 }
+.x { width: 44px; height: 44px; margin-inline-end: -12px; font-size: 26px; line-height: 1; color: var(--ink2) }
+.body { overflow-y: auto; padding: 6px 20px 20px; overscroll-behavior: contain }
+h3 { font-size: 15px; font-weight: 600; margin: 18px 0 8px } .part { font-weight: 600; font-size: 15px; color: var(--act); padding: 16px 0 6px }
+#layerlist li { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 54px } #layerlist li + li, .rows li + li, .tips li + li, .pickrow:not(.part) { border-top: 1px solid var(--line) }
+.seg { display: flex; background: var(--fill); border-radius: 13px; padding: 3px; flex: none } .seg button { min-height: 40px; padding: 0 12px; border-radius: 10px; font-size: 14px; color: var(--ink2) } .seg button[aria-pressed=true] { background: var(--act); color: #fff; font-weight: 600 }
+.row { width: 100%; min-height: 56px; padding: 8px 0; text-align: start; display: block } .row bdi { display: block; font-weight: 600 } .row small { color: var(--ink2); font-size: 14px }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px } .grid.two { grid-template-columns: repeat(2, 1fr) } .grid.four { grid-template-columns: repeat(4, 1fr) } .grid.one { grid-template-columns: 1fr }
+.grid button { min-height: 48px; border-radius: 14px; background: var(--fill); font-size: 15px; font-weight: 500 } .grid button[aria-pressed=true] { background: var(--act); color: #fff; font-weight: 600 } .grid button:disabled { opacity: .4 }
+input[type=range] { width: 100%; height: 44px; accent-color: var(--act); direction: ltr }
+#q, #pq, #pageform input { width: 100%; min-height: 48px; border: 1.5px solid #A9BAB2; border-radius: 14px; background: #fff; padding: 0 15px; direction: ltr; text-align: left }
+.main { min-height: 52px; border-radius: 16px; background: var(--act); color: #fff; font-weight: 600; padding: 0 18px } .wide { width: 100%; margin-top: 14px }
+.link { display: block } #more, .link { min-height: 44px; color: var(--act); font-weight: 600; text-decoration: underline; text-decoration-color: #0F6B5E55; text-underline-offset: 4px }
+.about { font-size: 14px; color: var(--ink2) } .about a { color: var(--act) }
+.chap { width: 100%; min-height: 50px; display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: start; font-weight: 600 } .chap span { color: var(--ink2); font-size: 14px; font-weight: 400; white-space: nowrap } .chap.sub { padding-inline-start: 18px; font-weight: 400 } .chap.done span::before { content: "✓ "; color: var(--act); font-weight: 700 }
+#what { margin: 6px 0; font-size: 15px } #what bdi { display: block; text-align: left; font-weight: 600 }
+#prog { margin: 14px 0 6px; font-size: 14px; color: var(--ink2) } .bar { height: 6px; border-radius: 3px; background: var(--fill); overflow: hidden } .bar i { display: block; height: 100%; width: 0; background: var(--act) }
+.tips li { padding: 10px 0; display: grid; grid-template-columns: 74px 1fr } .tips b { color: var(--act); font-weight: 600 }
+.dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-inline-end: 8px; flex: none } #kinds button { display: flex; align-items: center; justify-content: start; padding: 6px 12px; font-size: 14px; text-align: start; line-height: 1.25 } #kinds button[aria-pressed=false] { opacity: .5 } #kinds button[aria-pressed=true] { background: var(--fill); color: var(--ink); box-shadow: inset 0 0 0 2px var(--act) } #bonegrid button { padding: 4px 8px }
+.pgs { display: flex; flex-wrap: wrap; gap: 6px } .pgs button { min-width: 44px; min-height: 42px; padding: 0 11px; border-radius: 12px; background: var(--fill); font-weight: 600; font-variant-numeric: tabular-nums }
+#pagelist { margin: 14px 0 0; display: grid; gap: 16px } #pagelist b { display: block; margin-bottom: 6px; font-weight: 600 } #pageform { display: flex; gap: 8px; margin-top: 14px } #pageform button { min-height: 48px; padding: 0 20px; border-radius: 14px; background: var(--act); color: #fff; font-weight: 600 }
+.pickhead { padding: 4px 20px 12px; display: grid; gap: 9px; border-bottom: 1px solid var(--line) }
+#pickkinds { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none } #pickkinds button { flex: none; min-height: 40px; padding: 0 13px; border-radius: 12px; background: var(--fill); font-size: 14px } #pickkinds button[aria-pressed=true] { background: var(--act); color: #fff; font-weight: 600 }
+.pickbar { display: flex; justify-content: space-between; align-items: center; gap: 8px } .pickacts { display: flex; gap: 6px } .pickacts button, .fam { min-height: 40px; padding: 0 13px; border-radius: 12px; background: var(--fill); font-size: 14px; font-weight: 600 }
+.pickrow { display: flex; align-items: center; justify-content: space-between; gap: 8px } .fam { flex: none; font-weight: 400 } .fam[aria-pressed=true] { background: #C4E2D8; color: #0B4B41 }
+.tick { flex: 1; display: grid; grid-template-columns: 24px 1fr; column-gap: 11px; align-items: center; min-height: 50px; padding: 6px 0; text-align: start } .tick small { grid-column: 2; color: var(--ink2) } .tick i { width: 24px; height: 24px; border-radius: 8px; border: 2px solid #90A59C; background: #fff } .tick[aria-pressed=true] i { border-color: var(--act); background: var(--act) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 10.5l4 4 8-9'/%3E%3C/svg%3E") center/contain no-repeat } .tick[aria-pressed=true] bdi { font-weight: 700 }
+
+/* ---------- the card of a structure or a landmark ---------- */
+#card, #mcard { padding: 14px 20px 18px; max-height: 62dvh; overflow-y: auto } .head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start }
+#name, #mname { font-size: 26px; line-height: 1.16; overflow-wrap: anywhere } .sub { font-size: 14px; color: var(--ink2); margin-top: 4px }
+.ics { display: flex; flex: none; margin-top: -8px } .ic { width: 42px; height: 44px; display: grid; place-content: center } .ic svg { width: 23px; height: 23px; stroke: var(--ink2) } .ic[aria-pressed=true] svg { fill: #E0A21B; stroke: #A8720A }
+.acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px } .acts button { min-height: 48px; border-radius: 14px; background: var(--fill); font-weight: 600; font-size: 15px } #hide, #mpass[aria-pressed=true], #chdone[aria-pressed=true] { background: var(--act) !important; color: #fff } .acts.flow { display: flex } .acts.flow button { flex: 1 } #mprev, #mnext { flex: 0 0 50px !important; font-size: 27px; line-height: 1 }
+#route { margin: 12px 0 4px; display: grid; gap: 8px } .leg { display: grid; grid-template-columns: 76px 1fr; gap: 8px; align-items: center; font-size: 14px } .leg > span { color: var(--ink2) } .leg > div { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none }
+.leg button, #lmrow button { flex: none; display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 14px; border-radius: 21px; background: var(--fill); font-size: 14px; font-weight: 600; white-space: nowrap } .leg button.par { border-radius: 14px } .leg em { flex: none; align-self: center; font-style: normal; color: #7F958D }
+#lmwrap { margin: 10px 0 2px; font-size: 14px } #lmrow { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0; scrollbar-width: none }
+#mnote { margin: 10px 0 6px; font-size: 15px } #mnote bdi { display: block; text-align: left; font-weight: 600 } #mback { margin-top: 2px }
+dl { margin: 4px 0 0; direction: ltr; text-align: left; font-size: 15px; max-height: 30dvh; overflow-y: auto } dt { font-weight: 600; color: var(--act) } dd { margin: 0 0 8px }
+#qscore:not(:empty)::before { content: " · " } #results { margin-top: 12px } #results .about { padding-bottom: 6px } #ref, #mpage { display: grid; gap: 6px; margin-top: 10px } #drawn { margin-top: 10px } #ref .pgs, #mpage .pgs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none } #ref .pgs button, #mpage .pgs button { flex: none }
+body.has-sheet #card, body.has-sheet #mcard { display: none }
+
+/* ---------- quiz ---------- */
+#qz { padding: 12px 20px 20px; bottom: calc(10px + var(--safe-b)); max-height: 58dvh; overflow-y: auto } #qz .head { align-items: center } #qtext { font-size: 25px; line-height: 1.2 } #qnote { margin: 8px 0 0; font-size: 15px } #qopts { display: grid; gap: 8px; margin-top: 14px } #qopts button { min-height: 50px; padding: 6px 14px; border-radius: 14px; background: var(--fill); font-weight: 600; line-height: 1.25 } #qopts button:disabled { opacity: .55 } #qopts button.ok { background: var(--act); color: #fff; opacity: 1 } #qopts button.no { background: #B3332C; color: #fff; opacity: 1 } #qopts button.main { background: var(--act); color: #fff } #qopts:empty { display: none }
+body.quiz #card, body.quiz #mcard, body.quiz #chip, body.quiz .chip, body.quiz #quick, body.quiz .dock, body.quiz .top, body.quiz #draw, body.quiz .via, body.asking #tag { display: none !important }
+
+/* ---------- jaw movement, and following a course ---------- */
+.mode { padding: 10px 20px 16px; bottom: calc(10px + var(--safe-b)); max-height: 58dvh; overflow: hidden auto; user-select: none; -webkit-user-select: none } .mode .head { align-items: center } .mode .link { min-height: 40px } .mode .sub { margin: 0 }
+.chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 8px -20px 0; padding: 0 20px } .chips button { flex: 1 0 auto; min-height: 42px; padding: 0 11px; border-radius: 13px; background: var(--fill); font-size: 14px; font-weight: 600; white-space: nowrap } .chips button[aria-pressed=true] { background: var(--act); color: #fff }
+#jawp .seg button { min-height: 36px } #jmoves button { padding: 0 8px } #jbook { margin-inline-start: auto; font-size: 15px; white-space: nowrap } @media (max-height: 480px) { #jnote { display: none } #jsay { min-height: 0; font-size: 18px } .mode { padding: 8px 20px 12px } #fnum { display: none } #fol .head { position: absolute; top: 6px; right: 10px } #fname { font-size: 20px; padding-right: 40px } #fact { min-height: 46px } #fol .chips { margin-top: 4px } .steps button, .playbar button { min-height: 42px } } #jsay { font-family: var(--title); font-size: 21px; line-height: 1.2; min-height: 2.4em; display: flex; align-items: center; margin-top: 8px; text-wrap: balance } #jnote { margin: 4px 0 0; font-size: 15px; line-height: 1.4; color: var(--ink2) }
+.playbar { display: grid; grid-template-columns: 92px 1fr 72px; gap: 12px; align-items: center; margin-top: 8px } .playbar button, .steps button { min-height: 46px; border-radius: 14px; background: var(--fill); font-weight: 600 } .playbar button:first-child, #fplay { background: var(--act); color: #fff } #jjoint[aria-pressed=true] { background: var(--act); color: #fff }
+#fname { font-family: var(--title); font-size: 25px; line-height: 1.16; overflow-wrap: anywhere } #fline { margin: 6px 0 0; font-size: 16px; line-height: 1.4 } #fact { min-height: 50px } #flab { color: var(--act); font-weight: 600; margin-inline-end: 6px } #fbar { position: relative; margin-top: 2px } #fdots { position: absolute; inset: 0 8px; pointer-events: none } #fdots i { position: absolute; top: 31px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: #A9BAB2 } #fdots i[data-t=via] { width: 7px; height: 7px; margin-left: -3.5px; top: 30px } #fdots i.on { background: var(--act) }
+.steps { display: grid; grid-template-columns: 1fr 1.5fr 1fr; gap: 8px; margin-top: 4px } #fbone { min-height: 36px }
+body.mode #card, body.mode #mcard, body.mode #chip, body.mode .chip, body.mode #quick, body.mode .dock, body.mode .top, body.mode #legend, body.mode .via, body.mode #tag { display: none !important }
+
+/* ---------- drawing ---------- */
+#pad { cursor: crosshair } #inkbar { position: fixed; right: max(8px, env(safe-area-inset-right)); top: 50%; transform: translateY(-50%); max-height: calc(100dvh - 16px); overflow-y: auto; scrollbar-width: none; width: 54px; padding: 5px; border-radius: 20px; background: var(--paper); box-shadow: 0 18px 50px #03141399; user-select: none; -webkit-user-select: none } #inkbar > button { width: 44px; height: 44px; border-radius: 14px; display: grid; place-content: center } #inkbar > button[aria-pressed=true] { background: var(--act); color: #fff } #inkx { background: var(--ink); color: #fff; margin-bottom: 4px }
+#inks button { width: 44px; height: 36px; display: grid; place-content: center } #inks i { width: 22px; height: 22px; border-radius: 50%; box-shadow: 0 0 0 1px #0004 } #inks button[aria-pressed=true] i { box-shadow: 0 0 0 2px var(--paper), 0 0 0 5px var(--ink) } #thick i { display: block; border-radius: 50%; background: var(--ink) }
+body.ink .tops, body.ink .dock, body.ink #quick, body.ink .panel, body.ink #chip, body.ink .chip, body.ink #legend, body.ink #draw, body.ink #toast { display: none !important }
+
+/* ---------- entry screen ---------- */
+#home { position: fixed; inset: 0; pointer-events: none; color: #fff; display: flex; flex-direction: column; justify-content: flex-end; background: linear-gradient(#051a1900 38%, #051a19d9 72%, #051A19 100%); transition: opacity .35s } #home.out { opacity: 0 }
+#hpane { padding: 0 24px calc(26px + var(--safe-b)); width: 100%; max-width: 520px; margin: 0 auto } #hpane button { pointer-events: auto }
+#hpane h2 { font-size: clamp(44px, 13.5vw, 60px); line-height: 1; letter-spacing: -.02em; margin: 0 0 12px } #hpane p { margin: 0 0 22px; font-size: 17px; line-height: 1.45; color: #DCEAE6; max-width: 32ch; text-wrap: pretty }
+#enter { position: relative; overflow: hidden; width: 100%; min-height: 58px; border-radius: 19px; background: #F7F9F640; color: #fff; font-size: 18px; font-weight: 600 } #enter span { position: relative } #enter:disabled { opacity: 1 } #bar { position: absolute; inset: 0 auto 0 0; width: 0; background: #F7F9F659; transition: width .25s } #home.ready #enter { background: var(--paper); color: var(--ink) } #home.ready #bar { display: none }
+.hrow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px } .hrow button { min-height: 52px; border-radius: 17px; background: #F7F9F624; font-weight: 600; transition: opacity .3s }
+#resume { display: block; margin-top: 12px; min-height: 44px; color: #A9F3EA; font-weight: 600; text-align: start; text-decoration: underline; text-decoration-color: #A9F3EA66; text-underline-offset: 4px } #bootmsg:empty { display: none } #hpane #bootmsg { margin: 14px 0 0 } #by { display: block; margin-top: 14px; font-size: 14px; color: #B7CEC8 }
+body.home > canvas:not(#pad) { -webkit-mask-image: linear-gradient(#000 80%, #0000 97%); mask-image: linear-gradient(#000 80%, #0000 97%) }
+body.home .top, body.home .dock, body.home #quick, body.home .panel, body.home #chip, body.home .chip, body.home #legend, body.home #draw, body.home .via, body.home #busy { display: none !important }
+
+/* ---------- tablet upright: same as the phone, centred ---------- */
+@media (min-width: 640px) { #quick { justify-content: safe center } #hpane { padding-bottom: calc(56px + var(--safe-b)) } .sheet { max-height: 52dvh } }
+/* ---------- tablet on its side and computer: a rail, and panels beside the model ---------- */
+@media (min-width: 900px) and (min-height: 560px) {
+  .dock { inset: 50% auto auto 16px; transform: translateY(-50%); width: 80px; height: auto; margin: 0; grid-template-columns: 1fr; gap: 4px; padding: 6px; border-radius: 26px } .dock button { min-height: 66px; border-radius: 20px }
+  .panel { inset: calc(var(--safe-t) + 70px) auto auto 112px; margin: 0; width: 370px; max-width: none } .sheet, #card, #mcard, #qz, .panel.mode { max-height: calc(100dvh - var(--safe-t) - 70px - 24px) } #qz, .panel.mode { left: 24px } @keyframes rise { from { transform: translateX(-16px); opacity: 0 } }
+  #chip, .chip { top: calc(var(--safe-t) + 2px); left: 50%; transform: translateX(-50%); max-width: 420px } #legend { top: calc(var(--safe-t) + 56px); justify-content: center } #toast, #busy { top: calc(var(--safe-t) + 108px) }
+  #quick, body.has-card #quick, body.has-mark #quick, body.has-sheet #quick { display: flex; inset-inline: 112px 16px; bottom: calc(16px + var(--safe-b)) } body.has-sheet #quick, body.has-card #quick, body.has-mark #quick { inset-inline-start: 498px; justify-content: start } #quick button { width: 76px }
+  .leg > div { flex-wrap: wrap } .leg { align-items: start } .leg > span { padding-top: 10px } .leg em { display: none }
+  dl { max-height: 34dvh }
+  #home { background: linear-gradient(90deg, #051a19e0 0, #051a1999 34%, #051a1900 62%); justify-content: center } #hpane { margin: 0 0 0 max(56px, 8vw); padding: 0; width: 400px } #hpane h2 { font-size: 72px; margin-bottom: 16px } #hpane p { font-size: 19px; margin-bottom: 28px }
+  body.home { --cx: 68% }
+}
+/* ---------- phone on its side ---------- */
+@media (min-width: 640px) and (max-height: 559px) {
+  .dock { margin: 0; inset-inline: 10px auto; width: 350px } .panel { inset: 10px auto calc(10px + var(--safe-b) + var(--dock) + 8px) 10px; margin: 0; width: 350px } #card, #mcard, .sheet { max-height: none } #card, #mcard, #qz, .panel.mode { top: auto; max-height: calc(100dvh - 92px) } body.has-sheet .top h1, body.has-card .top h1, body.has-mark .top h1 { visibility: hidden }
+  #quick { inset-inline: 370px 10px; bottom: calc(10px + var(--safe-b)); justify-content: start } #draw { top: 30% }
+  #home { background: linear-gradient(90deg, #051a19e0 0, #051a1999 40%, #051a1900 66%); justify-content: center } #hpane { margin: 0 0 0 max(24px, env(safe-area-inset-left)); padding: 0; width: 330px } #hpane h2 { font-size: 40px } #hpane p { margin-bottom: 14px } #by { display: none }
+  body.home { --cx: 68% }
+}
+@media (max-width: 899px) and (min-height: 560px) { #card, #mcard { max-height: 45dvh } }
+@media (max-width: 639px) { body.has-sheet #draw, body.has-card #draw, body.has-mark #draw { display: none } }
+@media (prefers-reduced-motion: reduce) { *, .panel { animation: none !important; transition: none !important } }
+</style>
+</head>
+<body class="home">
+<canvas tabindex="0" aria-label="3D model of the head and neck"></canvas>
+<div class="top"><h1><button id="homebtn" aria-label="Hams &amp; Neck, start screen">Hams &amp; Neck<small>@dentist.hams</small></button></h1><div class="tops"><button class="go" data-sheet="quiz" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.200 9.400a2.900 2.900 0 1 1 4.300 2.600c-1 .6-1.500 1.100-1.500 2.200M12 17.300v.1M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"/></svg>Quiz</button><button class="go" data-sheet="find" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.800 4a6.800 6.800 0 1 0 0 13.600 6.800 6.800 0 0 0 0-13.600zM15.800 15.800L20.500 20.500"/></svg>Search</button></div></div>
+<div id="legend" role="group" aria-label="Kinds of landmark"></div>
+<button id="chip" hidden><bdi id="chipname" dir="ltr"></bdi><span id="chippage"></span><b>Parts</b></button>
+
+<section class="panel sheet" id="pick" hidden><header><h2>Pick structures</h2><button class="x" data-close aria-label="Close">×</button></header><div class="pickhead"><input id="pq" type="search" placeholder="Search all layers" aria-label="Search structures to show" autocomplete="off" autocapitalize="off" spellcheck="false"><div id="pickkinds"></div><div class="pickbar"><div class="seg" id="pickside"></div><div class="pickacts"><button id="pall">All</button><button id="pclear">None</button></div></div></div><div class="body"><p id="pnone" hidden>Nothing found. Try another word.</p><ul id="picklist"></ul></div></section>
+<section class="panel sheet" id="layers" hidden><header><h2>Layers</h2><button class="x" data-close aria-label="Close">×</button></header><div class="body"><button class="main wide" data-sheet="pick">Pick single structures</button><ul id="layerlist"></ul><div class="grid two" style="margin-top:12px"><button id="paint" aria-pressed="false">Colour each bone</button></div></div></section>
+<section class="panel sheet" id="book" hidden><header><h2>By the book</h2><button class="x" data-close aria-label="Close">×</button></header><div class="body">
+  <div class="grid"><button data-tab="chapters" aria-pressed="true">Chapters</button><button data-tab="pages" aria-pressed="false">Pages</button><button data-tab="foramina" aria-pressed="false">Foramina</button></div>
+  <div id="chapters"><p id="prog"></p><div class="bar"><i id="progbar"></i></div><ul id="booklist" class="rows"></ul><div class="grid one" style="margin-top:12px"><button id="oi">Origins in red, insertions in blue</button></div><p class="about">Order and pages follow Anatomy of Head &amp; Neck for Dental Students, Cairo University.</p></div>
+  <div id="pages" hidden><form id="pageform"><input id="pageno" type="number" inputmode="numeric" min="1" max="152" placeholder="Page number" aria-label="Page number"><button>Open</button></form><p class="about">A page shows everything it names that is in the model. For page 153 and on, use Chapters.</p><ul id="pagelist"></ul></div>
+  <div id="foramina" hidden><p class="about">Tap a foramen to see it marked on its bone, with what it transmits.</p><ul id="foralist" class="rows"></ul></div>
+</div></section>
+<section class="panel sheet" id="bone" hidden><header><h2>Bones and landmarks</h2><button class="x" data-close aria-label="Close">×</button></header><div class="body">
+  <div class="grid one"><button id="paint2" aria-pressed="false">Colour each bone</button></div>
+  <h3>Open a bone or organ</h3><div class="grid two" id="bonegrid"></div>
+  <h3>Show on the bone</h3><div class="grid two" id="kinds"></div>
+  <ul id="marklist" class="rows"></ul>
+</div></section>
+<section class="panel sheet" id="parts" hidden><header><h2><bdi id="partstitle" dir="ltr"></bdi></h2><button class="x" data-close aria-label="Close">×</button></header><div class="body"><div id="chbar"><div class="grid two"><button id="chprev">Previous</button><button id="chnext">Next</button></div><div class="grid one" style="margin-top:8px"><button id="chdone" aria-pressed="false">Mark as studied</button></div></div><p id="what" hidden></p><ul id="partlist" class="rows"></ul></div></section>
+<section class="panel sheet" id="view" hidden><header><h2>View and cut</h2><button class="x" data-close aria-label="Close">×</button></header><div class="body">
+  <h3>Look from</h3><div class="grid" id="views"></div>
+  <h3>Cut the model</h3><div class="grid one"><button data-cut="open" aria-pressed="false">Open the skull</button></div><div class="grid four" style="margin-top:8px"><button data-cut="" aria-pressed="true">None</button><button data-cut="x" aria-pressed="false">Sagittal</button><button data-cut="z" aria-pressed="false">Coronal</button><button data-cut="y" aria-pressed="false">Axial</button></div><input type="range" id="slide" aria-label="Cut position" hidden>
+  <h3>Hide a side</h3><div class="grid two"><button id="halfR">Hide right</button><button id="halfL">Hide left</button></div>
+  <h3>Help</h3><div class="grid one"><button id="tipopen">How to use it</button></div>
+  <div id="appwrap" hidden><h3>On this device</h3><div class="grid one"><button id="install" hidden>Install the app</button><button id="offline"></button></div><p class="about">iPhone and iPad: in Safari tap Share, then Add to Home Screen.</p></div>
+  <h3>About the model</h3><p class="about">Model from <a href="https://github.com/Z-Anatomy/Models-of-human-anatomy" target="_blank" rel="noopener">Z-Anatomy</a> and <a href="https://lifesciencedb.jp/bp3d/" target="_blank" rel="noopener">BodyParts3D</a>, brain from Brain for Blender (Anderson M. Winkler), inner ear from OpenEar, by way of <a href="https://github.com/authorOd/3d-anatomy-atlas" target="_blank" rel="noopener">Svitylo 3D Anatomy Atlas</a>. We cut out the head and neck, changed the look, corrected some parts and drew the smaller nerves, vessels and muscles that were missing. Licence: <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. The model has not been reviewed by an anatomist, so your book is the reference.</p>
+</div></section>
+<section class="panel sheet" id="find" hidden><header><h2>Search</h2><button class="x" data-close aria-label="Close">×</button></header><div class="body"><input id="q" type="search" placeholder="Name, or V3, ECA, CN VII" aria-label="Search by name" autocomplete="off" autocapitalize="off" spellcheck="false"><p id="none" hidden>Nothing found. Try another word.</p><ul id="results" class="rows"></ul></div></section>
+
+<section class="panel sheet" id="quiz" hidden><header><h2>Quiz</h2><button class="x" data-close aria-label="Close">×</button></header><div class="body"><h3>Topic</h3><div class="grid two" id="qtopics"></div><div id="qwaywrap"><h3>Question type</h3><div class="grid" id="qways"></div></div><button class="main wide" id="qstart">Start 10 questions</button></div></section>
+<section class="panel sheet" id="tips" hidden><header><h2>How to use it</h2><button class="x" data-close aria-label="Close">×</button></header><div class="body"><ul class="tips"><li><b>Turn</b> Drag with one finger</li><li><b>Zoom</b> Pinch with two fingers</li><li><b>Move</b> Drag with two fingers</li><li><b>Name</b> Tap any structure or landmark</li><li><b>Follow</b> Travel along a nerve or a vessel</li><li><b>Jaw</b> See each muscle move the mandible</li><li><b>Draw</b> Freeze the view and write on it</li><li><b>Study</b> Book follows the chapters, Quiz tests you</li></ul><button class="main wide" id="tipgo">Start</button></div></section>
+<section class="panel" id="qz" hidden aria-live="polite"><div class="head"><div class="sub"><b id="qcount"></b><span id="qscore"></span></div><button class="x" id="qx" aria-label="End the quiz">×</button></div><div id="qtext"></div><p id="qnote" hidden></p><div id="qopts"></div><button class="main wide" id="qnext" hidden>Next</button></section>
+
+<section class="panel sheet" id="trips" hidden><header><h2>Follow a course</h2><button class="x" data-close aria-label="Close">×</button></header><div class="body"><p class="about">The view travels along the nerve or vessel, and stops at every opening and branch.</p><div class="grid"><button data-trip="nerves">Nerves</button><button data-trip="arteries">Arteries</button><button data-trip="veins">Veins</button></div><ul id="triplist" class="rows"></ul></div></section>
+<section class="panel mode" id="jawp" hidden aria-label="Jaw movement"><div class="head"><div class="seg"><button data-jtab="moves">Movements</button><button data-jtab="mus">Muscles</button></div><button id="jbook" class="link">Book p. 47</button><button class="x" id="jx" aria-label="Close">×</button></div>
+  <div class="chips" id="jmus" role="group" aria-label="Muscle"></div><div class="chips" id="jmoves" role="group" aria-label="Movement"></div>
+  <div id="jsay"></div><p id="jnote"></p>
+  <div class="playbar"><button id="jplay">Pause</button><input id="jslide" type="range" min="0" max="1" step="0.005" aria-label="Move the jaw by hand"><button id="jjoint" aria-pressed="false" aria-label="Zoom to the joint">Joint</button></div></section>
+<section class="panel mode" id="fol" hidden aria-label="Follow the course"><div class="head"><div class="sub" id="fnum"></div><button class="x" id="fx" aria-label="Close">×</button></div>
+  <div id="fname"></div><p id="fline" aria-live="polite"><span id="flab"></span><bdi id="ftxt"></bdi></p><div id="fact"><button id="fbone" class="link" hidden>See it on the bone</button><div class="chips" id="fgo" hidden></div></div>
+  <div id="fbar"><input id="fslide" type="range" min="0" max="1" step="1" value="0" aria-label="Place on the course"><div id="fdots" aria-hidden="true"></div></div>
+  <div class="steps"><button id="fprev" aria-label="Previous step">Back</button><button id="fplay">Pause</button><button id="fnext" aria-label="Next step">Next</button></div></section>
+
+<section class="panel" id="card" hidden aria-live="polite">
+  <div class="head"><div><div id="name"></div><div class="sub"><span id="side"></span> · <bdi id="group" dir="ltr"></bdi></div></div><div class="ics"><button class="ic" data-star="s" aria-pressed="false" aria-label="Save"><svg viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z"/></svg></button><button class="ic" data-share="s" aria-label="Share"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 7.5L12 3.5l4 4M6 11.5H5V20h14v-8.5h-1"/></svg></button><button class="x" id="x" aria-label="Close">×</button></div></div>
+  <div id="route" hidden></div>
+  <button id="follow" class="main wide" hidden>Follow its course</button><button id="jawgo" class="main wide" hidden>See it move the jaw</button>
+  <div id="lmwrap" hidden><b id="lmcount"></b><div id="lmrow"></div></div>
+  <div class="acts"><button id="hide">Hide</button><button id="fade">Fade</button><button id="around">Focus</button><button id="solo">Isolate</button></div>
+  <button id="landm" class="link" hidden>Open this bone alone</button>
+  <button id="tree" class="link" hidden></button>
+  <button id="more" aria-expanded="false">Study notes</button><dl id="info" hidden></dl>
+  <div id="ref" class="sub" hidden></div><div id="drawn" class="sub" hidden>Drawn from the course described in your book. Size and exact path are schematic.</div>
+</section>
+<button id="bchip" class="chip" hidden><bdi id="bchipname"></bdi><b>Landmarks</b></button>
+<div id="tag" dir="ltr" hidden></div>
+<section class="panel" id="mcard" hidden aria-live="polite">
+  <div class="head"><div><div id="mname"></div><div class="sub"><span id="mtype"></span> · <bdi id="mbone" dir="ltr"></bdi></div></div><div class="ics"><button class="ic" data-star="m" aria-pressed="false" aria-label="Save"><svg viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z"/></svg></button><button class="ic" data-share="m" aria-label="Share"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 7.5L12 3.5l4 4M6 11.5H5V20h14v-8.5h-1"/></svg></button><button class="x" id="mx" aria-label="Close">×</button></div></div>
+  <div id="mnote"><span id="mnotelabel"></span><bdi id="mtext" dir="ltr"></bdi></div>
+  <div class="acts flow"><button id="mprev" aria-label="Previous landmark">‹</button><button id="mpass" aria-pressed="false">What passes</button><button id="mzoom">Zoom in</button><button id="mnext" aria-label="Next landmark">›</button></div>
+  <button id="mback" class="link" hidden></button>
+  <div id="mpage" class="sub"></div><div id="mabout" class="sub" hidden>Approximate position, so check your book.</div>
+</section>
+<div id="quick" role="group" aria-label="Layers"></div>
+<nav class="dock"><button data-sheet="layers" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500l8.500 4.700-8.500 4.700-8.500-4.700zM3.500 12.400l8.500 4.700 8.500-4.700M3.500 16.300l8.500 4.700 8.500-4.700"/></svg><span>Layers</span></button><button data-sheet="book" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.300C9.600 4.700 6.800 4.500 3.500 5.400v13c3.300-.9 6.100-.7 8.500.9 2.400-1.600 5.200-1.800 8.500-.9v-13c-3.300-.9-6.100-.7-8.500.9zM12 6.300v13"/></svg><span>Book</span></button><button data-sheet="bone" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a8 8 0 0 0-8 8.100c0 2.500 1.100 4.400 2.900 5.600V20h10.200v-3.300c1.800-1.200 2.900-3.100 2.900-5.600A8 8 0 0 0 12 3zM10.300 20v-2.200M13.700 20v-2.200M8.900 10.200a1.600 1.600 0 1 0 0 3.200 1.600 1.600 0 0 0 0-3.200zM15.100 10.200a1.600 1.600 0 1 0 0 3.200 1.600 1.600 0 0 0 0-3.200z"/></svg><span>Bones</span></button><button data-sheet="view" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/></svg><span>View</span></button><button id="undo" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11H9"/></svg><span>Undo</span></button><button id="reset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 12a7.500 7.500 0 1 0 2.300-5.400M4.500 4v4.300h4.300"/></svg><span>Reset</span></button></nav>
+<p id="toast" role="status" hidden></p><p id="busy" hidden>Loading the layer…</p>
+<button id="draw"><svg viewBox="0 0 24 24"><path d="M4 20l1.2-4.6L16.4 4.2a1.6 1.6 0 0 1 2.3 0l1.1 1.1a1.6 1.6 0 0 1 0 2.3L8.6 18.8z"/></svg><span>Draw</span></button>
+<canvas id="pad" aria-label="Drawing area" hidden></canvas>
+<div id="inkbar" role="toolbar" aria-label="Drawing tools" hidden>
+  <button id="inkx" aria-label="Stop drawing"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <button data-tool="pen" aria-label="Pen"><svg viewBox="0 0 24 24"><path d="M4 20l1.2-4.6L16.4 4.2a1.6 1.6 0 0 1 2.3 0l1.1 1.1a1.6 1.6 0 0 1 0 2.3L8.6 18.8z"/></svg></button><button data-tool="marker" aria-label="Highlighter"><svg viewBox="0 0 24 24"><path d="M9 14l-1-4 8-7 5 5-7 8-4-1zM9 14l-3 3 1 1H4M4 21h16"/></svg></button><button data-tool="arrow" aria-label="Arrow"><svg viewBox="0 0 24 24"><path d="M5 19L19 5M10 5h9v9"/></svg></button><button data-tool="erase" aria-label="Eraser"><svg viewBox="0 0 24 24"><path d="M8.5 19l-4.6-4.6a1.5 1.5 0 0 1 0-2.1l8.4-8.4a1.5 1.5 0 0 1 2.1 0l5.200 5.200a1.500 1.500 0 0 1 0 2.100L11.800 19zM8.200 8l7.700 7.700M8.500 19H20"/></svg></button>
+  <div id="inks"></div>
+  <button id="thick" aria-label="Line thickness"><i></i></button><button id="inkundo" aria-label="Undo the last line"><svg viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11H9"/></svg></button><button id="inkclear" aria-label="Erase everything"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button>
+</div>
+<div id="vias"></div>
+<section id="home" aria-label="Start"><div id="hpane"><h2>Hams &amp; Neck</h2><p>Turn the model, tap any structure, and follow your book page by page.</p><button id="enter" disabled><i id="bar"></i><span id="entert">Loading the model</span></button><div class="hrow"><button id="hbook" disabled>Open the book</button><button id="hquiz" disabled>Take a quiz</button><button id="htrip" disabled>Follow a nerve</button><button id="hjaw" disabled>Move the jaw</button></div><p id="bootmsg" role="alert"></p><button id="resume" hidden></button><small id="by">@dentist.hams</small></div></section>
+<!--APP-->
+</body>
+</html>

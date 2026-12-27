@@ -1,0 +1,15 @@
+{
+  "name": "hams-neck",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "postinstall": "node unpack.mjs",
+    "build": "node build.mjs ../Hams-Neck.html",
+    "start": "esbuild --servedir=../site --serve=8123",
+    "model": "node model.mjs ../Hams-Neck.html",
+    "inside": "node inner.build.mjs && node marks.inner.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1"
+  }
+}
