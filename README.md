@@ -1,0 +1,99 @@
+# Hams & Neck
+
+Free 3D anatomy of the head and neck. It opens in the browser, needs no account, and works offline once installed.
+
+[![Hams & Neck](landing/share.jpg)](https://head-neck-3d.vercel.app)
+
+- **Open the app:** https://head-neck-3d.vercel.app
+- **How to install it on iPhone and Android (in Arabic):** https://hams-neck.vercel.app
+
+## What you can do in it
+
+- Show or hide bones, teeth, muscles, nerves, arteries, veins and the other layers, and tap any structure or landmark for its name and notes
+- Follow a nerve or a vessel along its course
+- See the openings of the skull and what passes through each one
+- Cut the model (sagittal, coronal, axial), hide a side, or open the skull and look inside
+- Move the jaw and see which muscle does it
+- Study by chapter, test yourself with a quiz, and draw on the view
+
+## Run it on your computer
+
+You need [Node.js](https://nodejs.org) 18 or newer.
+
+```bash
+cd source
+npm install        # once: gets esbuild and unpacks two big model files
+npm start          # opens the site at http://localhost:8123 (leave it running)
+npm run build      # after changing the app or the texts, then reload the page
+```
+
+`npm run build` also writes `Hams-Neck.html`: one file with the whole model inside, which opens in Chrome or Edge without internet.
+
+Only when you change the 3D model:
+
+```bash
+npm run model      # all the steps in order, about 4 minutes
+npm run inside     # only after changing the inside of the skull, then npm run model
+```
+
+Do not edit the `site` folder by hand: the build writes it.
+
+## Folders
+
+| Folder | What it is |
+|---|---|
+| `site` | The finished app, ready to go online |
+| `landing` | The page we send to people: link, offline steps, contact. Plain HTML |
+| `source` | Everything the app is made from |
+
+<details>
+<summary>Files in <code>source</code></summary>
+
+**The app**
+
+| File | What it does |
+|---|---|
+| `page.html` | Page and styles |
+| `boot.js` | Start screen: fetches everything in small parts and tries again on a weak connection |
+| `app.js` | Layers, search, quiz, drawing, follow a nerve, jaw, offline |
+| `book.js` | Chapters and foramina |
+| `pages.json` | Which structures and landmarks each book page names |
+| `marks.json` | Landmarks: position, shape, page, what passes |
+| `info.js` | Study notes |
+| `via.js` | Which opening of the skull each nerve and vessel goes through |
+| `course.js` | The middle line of a nerve or vessel, for "Follow a nerve" |
+| `skin.js` | Colours and surface of bone, muscle and the rest |
+| `studio.js`, `cap.js` | Light and shadows, and the cut face of the bone |
+| `sw.js` | Offline use |
+
+**The 3D model**
+
+| File | What it does |
+|---|---|
+| `model.mjs` | Runs all the steps below in the right order |
+| `extra.mjs` | Vessels, nerves and other structures added by hand |
+| `fix.mjs`, `carve.mjs` | Build the model from `base`, cut foramina and grooves |
+| `inner*.mjs`, `inside.mjs` | The inside of the skull |
+| `smooth.mjs`, `fibre.mjs`, `jaw.mjs` | Rounder surfaces, muscle fibres, jaw movement |
+| `land.mjs` | Makes `marks.json` from zero and overwrites it. For small changes edit `marks.json` itself |
+
+</details>
+
+## Put it online
+
+Upload what is inside `site` to any static host (Vercel, Netlify, GitHub Pages). `landing` goes online the same way, on its own. The button names in `landing` are the ones in the app: if one changes, change the other.
+
+## Licence and credits
+
+The 3D model is shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): keep these credits, and share your changes to it under the same licence. It is made from:
+
+- [Z-Anatomy](https://github.com/Z-Anatomy/Models-of-human-anatomy) and [BodyParts3D](https://lifesciencedb.jp/bp3d/)
+- Brain for Blender (Anderson M. Winkler)
+- OpenEar (inner ear)
+- by way of [Svitylo 3D Anatomy Atlas](https://github.com/authorOd/3d-anatomy-atlas)
+
+We cut out the head and neck, changed the look, corrected some parts, and drew the smaller nerves, vessels and muscles that were missing.
+
+[three.js](https://threejs.org) and [meshoptimizer](https://github.com/zeux/meshoptimizer) are used under the MIT licence.
+
+**For study only.** The model has not been reviewed by an anatomist, so your textbook is the reference.
