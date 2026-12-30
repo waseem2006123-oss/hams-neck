@@ -14,6 +14,7 @@ Free 3D anatomy of the head and neck. It opens in the browser, needs no account,
 - See the openings of the skull and what passes through each one
 - Cut the model (sagittal, coronal, axial), hide a side, or open the skull and look inside
 - Move the jaw and see which muscle does it
+- Runs on old phones too: it measures the device, moves with a lighter picture when it has to, and shows the full picture as soon as you stop (View, Movement)
 - Study by chapter, test yourself with a quiz, and draw on the view
 
 ## Run it on your computer
@@ -25,6 +26,8 @@ cd source
 npm install        # once: gets esbuild and unpacks two big model files
 npm start          # opens the site at http://localhost:8123 (leave it running)
 npm run build      # after changing the app or the texts, then reload the page
+npm run local      # the site with the visitor counter at http://localhost:8124, the password is printed
+npm test           # checks the visitor counter
 ```
 
 `npm run build` also writes `Hams-Neck.html`: one file with the whole model inside, which opens in Chrome or Edge without internet.
@@ -65,6 +68,11 @@ Do not edit the `site` folder by hand: the build writes it.
 | `skin.js` | Colours and surface of bone, muscle and the rest |
 | `studio.js`, `cap.js` | Light and shadows, and the cut face of the bone |
 | `sw.js` | Offline use |
+| `light-shader.js`, `room.js`, `env.bin` | The quick surface for weak devices, and the light of the room worked out beforehand (`bake-env.mjs`) |
+| `worker.js`, `geo.js`, `codec.js`, `gunzip.js`, `noise.js` | Unpack the model away from the screen, so nothing stops while it loads |
+| `light.mjs`, `courses.js` | Run by the build: a light and a fine version of every layer, and the courses of nerves and vessels |
+| `visits.js` | Counts visits, without names |
+| `count` | The counter on the server and the page with the numbers |
 
 **The 3D model**
 
@@ -82,6 +90,19 @@ Do not edit the `site` folder by hand: the build writes it.
 ## Put it online
 
 Upload what is inside `site` to any static host (Vercel, Netlify, GitHub Pages). `landing` goes online the same way, on its own. The button names in `landing` are the ones in the app: if one changes, change the other.
+
+Steps for Vercel, in Arabic: [DEPLOY.md](DEPLOY.md)
+
+## Visitors
+
+`/stats` shows how many devices open the app, when, from which country and on what. It needs two things in the Vercel project, and the app works the same without them:
+
+1. **Storage:** Storage, Create Database, Upstash for Redis, then connect it to the project. It sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` by itself.
+2. **Password:** Settings, Environment Variables, `STATS_PASSWORD`, 8 characters or more. A new password closes every open page.
+
+Then deploy once more. The counter needs Vercel, because it uses the functions in `site/api`; on another host the app works and nothing is counted.
+
+What is kept is counts for each day: no names, no addresses, no number for a device. "One" means one browser on one device, so a phone and a laptop count as two, and clearing the browser's data counts as new. Visits without internet are sent the next time there is a connection.
 
 ## Licence and credits
 

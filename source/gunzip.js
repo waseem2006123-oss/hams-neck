@@ -1,0 +1,18 @@
+// Unpacks gzip on browsers that cannot do it themselves (iPhones that stay on iOS 15, old Android browsers)
+const LB = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258], LX = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0], DB = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577], DX = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13], ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+function table(L) { let max = 0; for (const l of L) if (l > max) max = l; const T = new Uint16Array(1 << max), n = new Uint16Array(17), next = new Uint16Array(17); for (const l of L) n[l]++; n[0] = 0; for (let i = 1, c = 0; i <= 16; i++) { c = (c + n[i - 1]) << 1; next[i] = c; }
+  for (let s = 0; s < L.length; s++) { const l = L[s]; if (!l) continue; let c = next[l]++, r = 0; for (let i = 0; i < l; i++) { r = (r << 1) | (c & 1); c >>= 1; } for (let i = r; i < T.length; i += 1 << l) T[i] = (s << 4) | l; } return [T, (1 << max) - 1]; }
+export function gunzip(W) {
+  if (W[0] !== 31 || W[1] !== 139) throw new Error("not gzip"); let at = 10; const F = W[3]; if (F & 4) at += 2 + W[at] + (W[at + 1] << 8); if (F & 8) while (W[at++]); if (F & 16) while (W[at++]); if (F & 2) at += 2;
+  const e = W.length, size = (W[e - 4] | (W[e - 3] << 8) | (W[e - 2] << 16) | (W[e - 1] << 24)) >>> 0, O = new Uint8Array(size); let o = 0, B = 0, n = 0, end = 0;
+  const bits = (c) => { while (n < c) { B |= W[at++] << n; n += 8; } const v = B & ((1 << c) - 1); B >>>= c; n -= c; return v; }, sym = ([T, m]) => { while (n < 15 && at < e) { B |= W[at++] << n; n += 8; } const x = T[B & m], l = x & 15; if (!l || at > e + 4) throw new Error("spoiled"); B >>>= l; n -= l; return x >> 4; };
+  while (!end) { end = bits(1); const t = bits(2); if (t === 0) { at -= n >> 3; B = n = 0; const l = W[at] | (W[at + 1] << 8); at += 4; O.set(W.subarray(at, at + l), o); o += l; at += l; continue; } if (t === 3) throw new Error("spoiled"); let lit, dis;
+    if (t === 1) { const l = new Uint8Array(288).fill(8, 0, 144).fill(9, 144, 256).fill(7, 256, 280).fill(8, 280); lit = table(l); dis = table(new Uint8Array(30).fill(5)); }
+    else { const a = bits(5) + 257, b = bits(5) + 1, c = bits(4) + 4, q = new Uint8Array(19); for (let i = 0; i < c; i++) q[ORDER[i]] = bits(3); const Q = table(q), l = new Uint8Array(a + b); for (let i = 0; i < a + b; ) { const s = sym(Q); if (s < 16) l[i++] = s; else { const v = s === 16 ? l[i - 1] : 0; let r = s === 16 ? 3 + bits(2) : s === 17 ? 3 + bits(3) : 11 + bits(7); while (r--) l[i++] = v; } } lit = table(l.subarray(0, a)); dis = table(l.subarray(a)); }
+    for (;;) { const s = sym(lit); if (s < 256) O[o++] = s; else if (s === 256) break; else { const l = LB[s - 257] + bits(LX[s - 257]), d = sym(dis), f = DB[d] + bits(DX[d]); for (let i = 0; i < l; i++, o++) O[o] = O[o - f]; } } }
+  if (o !== size) throw new Error("cut short"); return O;
+}
+export async function unzip(parts) { // parts: the pieces of one file, in order
+  if (typeof DecompressionStream === "undefined") { const W = new Uint8Array(parts.reduce((s, p) => s + p.length, 0)); let o = 0; for (const p of parts) { W.set(p, o); o += p.length; } return gunzip(W); }
+  const d = new DecompressionStream("gzip"), w = d.writable.getWriter(); (async () => { for (const p of parts) await w.write(p); await w.close(); })().catch(() => {}); return new Uint8Array(await new Response(d.readable).arrayBuffer());
+}

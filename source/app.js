@@ -4,12 +4,15 @@ import { INFO } from "./info.js";
 import { BOOK, FORAMINA } from "./book.js";
 import MARKS from "./marks.json";
 import PG from "./pages.json";
-import { material, colorOf, extra, readFibres, eye, thread } from "./skin.js";
+import { material, colorOf, extra, setNoise, eye, thread } from "./skin.js";
 import { makeStudio } from "./studio.js";
-import ICONS from "./icons.json";
+import { job, fill, CHUNK } from "./geo.js";
+import { readEnv } from "./room.js";
+import { lite, zoom } from "./light-shader.js";
 import { VIA } from "./via.js";
 import { makeCap } from "./cap.js";
-import { net, meet, farthest, middle, even, sleeve } from "./course.js";
+import { sleeve } from "./course.js";
+import { visits } from "./visits.js";
 
 const $ = (q) => document.querySelector(q);
 const LAYERS = [["bones", "Bones"], ["teeth", "Teeth"], ["muscles", "Muscles"], ["arteries", "Arteries"], ["veins", "Veins"], ["nerves", "Nerves"], ["organs", "Glands and organs"], ["joints", "Ligaments and joints"], ["senses", "Eye and ear"], ["fascia", "Fasciae"], ["attach", "Muscle attachments"], ["lymph", "Lymph nodes"], ["brain", "Brain and dura"], ["skin", "Skin"]];
@@ -24,7 +27,25 @@ let meta, items, st, L = {}, sel = -1, undo = [], dirty = true;
 /* ---------- scene ---------- */
 const canvas = $("canvas"), scene = new THREE.Scene();
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: "high-performance" });
-let fine = 1; const ratio = (w, h) => Math.max(1, Math.min(devicePixelRatio, 1.8, Math.sqrt(3.2e6 / (w * h || 1))) * fine); // sharp, but never more points than a tablet can hold
+/* ---------- how much this device can hold ---------- */
+// Level 0 does everything, also while the model moves. Each further level does less while it moves; the still picture is always the full one.
+// quick: the simple surfaces of light-shader.js, smooth: samples per point, shadow: with shadows, scale: size of the moving picture, open: rounds for the dark where parts meet, rest: pictures averaged into the still one
+const LEVELS = [{ smooth: devicePixelRatio > 1.4 ? 2 : 4, shadow: 1, scale: 1, open: 2, rest: 20 }, { smooth: 0, shadow: 1, scale: 1, open: 2, rest: 16 }, { smooth: 0, shadow: 0, quick: 1, scale: 0.9, open: 2, rest: 12 }, { smooth: 0, shadow: 0, quick: 1, scale: 0.75, open: 1, rest: 8 }, { smooth: 0, shadow: 0, quick: 1, scale: 0.55, open: 1, rest: 6 }];
+const card = (() => { try { const g = renderer.getContext(), x = g.getExtension("WEBGL_debug_renderer_info"); return String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); } catch { return ""; } })(), touch = matchMedia("(pointer: coarse)").matches, room = navigator.deviceMemory || 4;
+const speed = (() => { // the first guess; after that the pictures themselves are timed, and the level that ran well is kept for the next visit
+  let s = {}; try { s = JSON.parse(localStorage.getItem("hn.speed")) || {}; } catch { /* private mode */ } const old = /Mali-(4|T|G31|G5[0-2])|Adreno \(TM\) ([34]\d\d|50\d|51\d|61[0-2])\b|PowerVR|SwiftShader|llvmpipe|Basic Render/i.test(card) || room <= 2;
+  return { want: s.want || "auto", lvl: Number.isInteger(s.lvl) ? s.lvl : old ? 3 : touch || room <= 4 ? 2 : 0, floor: s.floor || 0, ema: 0, n: 0, last: 0, good: 0, limit: 29, from: -1, run: false, busy: 0, resize: false }; })();
+const tier = () => (speed.want === "smooth" ? Math.max(3, speed.lvl) : speed.want === "fine" ? Math.min(1, speed.lvl) : speed.lvl), keepSpeed = () => { try { localStorage.setItem("hn.speed", JSON.stringify({ want: speed.want, lvl: speed.lvl, floor: speed.floor })); } catch { /* private mode */ } };
+const fineOK = () => speed.want === "fine" || (speed.want === "auto" && speed.lvl < 3 && room >= 4 && !(navigator.connection && (navigator.connection.saveData || /2g/.test(navigator.connection.effectiveType || "")))); // may the fine parts of the model come
+function pace(now) { // called for every moving picture: up a level when it is slow, and one back down when it has long been quick
+  const s = speed, dt = now - s.last, was = tier() > 2, to = (l) => { s.lvl = l; s.n = s.good = 0; keepSpeed(); if (LEVELS[tier()].quick) for (const k in L) warmLite(k); }; s.last = now; if (!s.run) { s.run = true; return; } s.n++; s.ema = s.n < 3 ? dt : s.ema + (dt - s.ema) * 0.18; if (s.n < 9) return;
+  if (s.ema > s.limit) { s.good = 0; if (s.busy && s.ema < 60) return; if (s.lvl < LEVELS.length - 1) { if (s.from < 0) s.from = s.lvl; if (s.tried) { s.floor = s.lvl + 1; s.tried = false; } to(Math.min(LEVELS.length - 1, s.lvl + (s.ema > 65 ? 2 : 1))); }
+    else if (s.from >= 0 && s.ema < 36 && s.n > 24) { s.limit = 45; to(s.from); } } // nothing helped: the device itself holds every picture back to 30 a second (low power mode)
+  else if (s.ema < 19) { s.from = -1; if (++s.good > 240 && s.lvl > s.floor && !s.busy) { s.tried = true; to(s.lvl - 1); } } else s.good = 0;
+  if (was !== tier() > 2) s.resize = true; lean();
+}
+const lean = () => document.body.classList.toggle("lean", tier() > 1); // no blurred glass over a moving picture on a weak device
+const ratio = (w, h) => Math.max(1, Math.min(devicePixelRatio, tier() > 2 ? 1.5 : 1.8, Math.sqrt((tier() > 2 ? 1.6e6 : 3.2e6) / (w * h || 1)))); // sharp, but never more points than the device can hold
 canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); setTimeout(() => location.reload(), 300); });
 renderer.setClearColor(0, 0);
 const cam = new THREE.PerspectiveCamera(28, 1, 0.01, 10);
@@ -39,50 +60,79 @@ function drawScene() {
   const was = scene.children.map((x) => x.visible); own.forEach((x) => (x.visible = false)); renderer.render(scene, cam);
   scene.children.forEach((x, i) => { x.visible = x.isLight || x === cam || (own.includes(x) && was[i]); }); renderer.clippingPlanes = []; renderer.autoClear = false; renderer.render(scene, cam); renderer.autoClear = true; renderer.clippingPlanes = [plane]; scene.children.forEach((x, i) => (x.visible = was[i]));
 }
-let quick = 0, lastAt = 0, slow = 0, drags = 0; // on a slow device the shadows wait until the view rests
 function paintScene() {
-  const now = performance.now(), dt = now - lastAt; lastAt = now; if (dt < 200) slow += (dt - slow) * 0.12; quick = slow > 42 ? 1 : slow < 26 ? 0 : quick;
-  if (slow > 62 && fine === 1 && devicePixelRatio > 1 && ++drags > 40) { fine = 0.72; slow = 30; requestAnimationFrame(size); }
-  studio.shadows = !cut && !quick; studio.power = glass ? 0.45 : 1; studio.slices = 2; frameLight(); studio.fresh(); studio.paint(drawScene);
+  pace(performance.now()); const v = LEVELS[tier()], easy = !!v.quick && liteReady(), far = cam.position.distanceTo(ctl.target) > 0.34; wearAll(far || tier() > 1 ? 1 : 0); // from this far the light triangles look the same
+  surface(easy); studio.smooth(v.smooth); studio.scale = v.scale; thread.value = Math.max(1.8, renderer.getPixelRatio() * 1.5 * v.scale); studio.shadows = !cut && !easy; studio.power = glass ? 0.45 : 1; studio.slices = v.open; frameLight(); studio.fresh(); studio.paint(drawScene);
+}
+let plainNow = false; const liteReady = () => Object.keys(L).every((k) => liteOn[k]);
+function surface(quick) { // the quick surfaces on or off
+  if (quick) zoom.value = Math.min(8.3, Math.max(5.2, -Math.log2(16 * thread.value * 2 * cam.position.distanceTo(ctl.target) * Math.tan((cam.fov * Math.PI) / 360) / (canvas.height * LEVELS[tier()].scale)))); if (quick === plainNow) return; plainNow = quick; for (const k in L) L[k].solid.material = quick ? liteOf(k) : matOf(k);
 }
 const frameLight = () => { studio.view(ctl.target, cam.position.distanceTo(ctl.target)); };
-function rest() { if (studio.count() >= studio.TOTAL) return; studio.shadows = !cut; frameLight(); studio.refine(drawScene); }
+let fence = null; const gl = renderer.getContext();
+let cold = 0; // shaders of the still picture that are not ready yet
+function rest(now = false) { // the still picture gets better round by round. The next round waits until the graphics card is done with the last, so a finger never waits behind a queue
+  const v = LEVELS[tier()]; studio.TOTAL = v.rest; if (studio.count() >= studio.TOTAL || (cold && !now)) return; if (fence && !now) { if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) return; gl.deleteSync(fence); fence = null; }
+  if (jaw && jawHalf) { setJaw(...jawNow, true); dirty = false; } studio.FIRST = tier() > 2 ? 3 : 6; wearAll(0); surface(false); thread.value = Math.max(2, renderer.getPixelRatio() * 1.5); studio.shadows = !cut; studio.slices = 2; studio.power = glass ? 0.45 : 1; frameLight(); studio.refine(drawScene); fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+}
 const mat = (o) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, side: THREE.DoubleSide, ...o });
-let glass = false; const rimOf = { value: 0 }, veil = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true, side: THREE.DoubleSide });
-const M = { ghost: mat({ transparent: true, opacity: 0.075, depthWrite: false }), sel: mat({ vertexColors: false, color: "#27d3c3", emissive: "#0b6f66", polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), xray: new THREE.MeshBasicMaterial({ color: "#27d3c3", transparent: true, opacity: 0.3, depthTest: false, depthWrite: false }) };
+let glass = false; const rimOf = { value: 0 }, veil = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true, side: THREE.DoubleSide, forceSinglePass: true });
+const M = { ghost: mat({ transparent: true, opacity: 0.075, depthWrite: false, forceSinglePass: true }), sel: mat({ vertexColors: false, color: "#27d3c3", emissive: "#0b6f66", polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), xray: new THREE.MeshBasicMaterial({ color: "#27d3c3", transparent: true, opacity: 0.3, depthTest: false, depthWrite: false }) };
 
 M.ghost.onBeforeCompile = (s) => { s.uniforms.rimOf = rimOf; s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform float rimOf;").replace("#include <color_fragment>", "diffuseColor.rgb *= vColor.rgb;").replace("#include <opaque_fragment>", "if (rimOf > 0.5) { float q = 1.0 - abs(dot(normalize(vViewPosition), normal)); diffuseColor.a = 0.16 + 0.62 * q * q; outgoingLight = mix(outgoingLight, vec3(0.93, 0.97, 0.94) * (0.35 + 0.65 * q), 0.45); }\n#include <opaque_fragment>"); };
-const pending = {}; let fibs;
-const load = (k) => (pending[k] ??= (async () => {
-  const fib = k === "muscles" || k === "fascia" ? await (fibs ??= bin("fib").then((w) => readFibres(w, meta)).catch((e) => { fibs = null; throw e; })) : null, W = await bin(k), { nv, ni } = meta.layers[k], pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 4), col = new Uint8Array(nv * 4), idx = new Uint32Array(ni);
-  let o = 0;
-  for (let a = 0; a < 3; a++) { let p = 0; for (let v = 0; v < nv; v++) { const z = W[o + v] | (W[o + nv + v] << 8); p = (p + ((z >>> 1) ^ -(z & 1))) & 65535; pos[v * 3 + a] = meta.lo[a] + (p / 65535) * meta.span; } o += nv * 2; }
-  for (let a = 0; a < 3; a++) { let p = 0; for (let v = 0; v < nv; v++) { p = (p + W[o + v]) & 255; nor[v * 4 + a] = (p << 24) >> 24; } o += nv; }
-  let p = 0; for (let q = 0; q < ni; q++) { const z = W[o + q] | (W[o + ni + q] << 8) | (W[o + 2 * ni + q] << 16); p += z & 1 ? -(z + 1) / 2 : z / 2; idx[q] = p; }
-  const lit = meta.layers[k].sh ? W.subarray(nv * 9 + ni * 3, nv * 10 + ni * 3) : null; // how much light reaches each point of the bone
-  const base = () => { const g = new THREE.BufferGeometry(); g.setAttribute("position", P); g.setAttribute("normal", N); g.setAttribute("color", C); if (k === "bones") g.setAttribute("rest", P); return g; };
-  const P = new THREE.BufferAttribute(pos, 3), N = new THREE.BufferAttribute(nor, 4, true), C = new THREE.BufferAttribute(col, 4, true);
-  const mk = (m, order) => { const g = base(); g.setIndex(new THREE.BufferAttribute(new Uint32Array(ni), 1)); const x = new THREE.Mesh(g, m); x.frustumCulled = false; x.renderOrder = order; x.castShadow = x.receiveShadow = !order; scene.add(x); return x; };
-  L[k] = { pos, idx, nor, col, lit, P, N, C, base, solid: mk(material(k), 0), ghost: mk(M.ghost, 2) }; L[k].veil = new THREE.Mesh(L[k].ghost.geometry, veil); Object.assign(L[k].veil, { frustumCulled: false, renderOrder: 1.5, visible: false }); scene.add(L[k].veil);
-  if (fib) { L[k].solid.geometry.setAttribute("fib", fib[k].F); L[k].T = fib[k].T; }
-  paint(k); rebuild(k);
-})().catch((e) => { delete pending[k]; toast("This layer did not load. Check your connection and try again."); throw e; }));
+// The shaders of a layer are made ready beside the page, before the layer is shown; otherwise the first picture with it would hold everything up
+const mats = {}, matOf = (k) => (mats[k] ??= material(k)), lites = {}, liteOf = (k) => (lites[k] ??= lite(k)), stand = new THREE.BufferGeometry(); for (const [n, s] of [["position", 3], ["normal", 3], ["color", 4]]) stand.setAttribute(n, new THREE.BufferAttribute(new Float32Array(s * 3), s));
+const warmed = {}, liteOn = {}, idleJobs = [], warm = (m, key, shadow, cutOpen = false) => (warmed[key + (shadow ? "s" : "") + (cutOpen ? "c" : "")] ??= (() => { const g = new THREE.Group(), x = new THREE.Mesh(stand, m); x.receiveShadow = true; g.add(x); return studio.warm(g, shadow, cutOpen); })());
+const warmLite = (k) => warm(liteOf(k), "q" + k, false).then(() => { liteOn[k] = true; });
+function warmLayer(k) { // what is needed before the layer is shown; the rest is made ready later, when nothing moves
+  const quick = !!LEVELS[tier()].quick, full = warm(matOf(k), k, true); idleJobs.push(() => warm(matOf(k), k, false, true)); if (quick) idleJobs.push(() => warm(liteOf(k), "q" + k, false, true)); if (!quick) return intro && OVER.includes(k) ? Promise.all([full, warm(matOf(k), k, true, true)]) : full;
+  cold++; full.finally(() => { cold--; }); return warmLite(k);
+}
+// before the model is cut open: a cut needs its own shaders
+const cutWarm = () => Promise.race([Promise.all(Object.keys(L).filter((k) => layerState(k) !== HIDE).flatMap((k) => [warm(matOf(k), k, false, true), ...(LEVELS[tier()].quick ? [warm(liteOf(k), "q" + k, false, true)] : [])])), new Promise((r) => setTimeout(r, 2500))]);
+const idleWarm = () => { const j = idleJobs.shift(); if (j) j(); }; let warmAt = 0;
+const pending = {}, of = {}; // of: which structures make up a layer, in the order of its triangles
+
+// Unpacking the model happens beside the page, so the finger is never held up. Where that is not allowed, the page does it itself
+const crew = (() => {
+  let w = null, n = 0; const wait = new Map(), alone = () => { w = null; wait.forEach(({ ok, no, m }) => job(m).then(ok, no)); wait.clear(); };
+  try { w = new Worker(URL.createObjectURL(new Blob([__WORKER], { type: "text/javascript" }))); w.onerror = alone; w.onmessage = ({ data: { id, r, e } }) => { const x = wait.get(id); wait.delete(id); if (e) x.no(new Error(e)); else x.ok(r); }; } catch { w = null; }
+  return (m) => (w ? new Promise((ok, no) => { wait.set(++n, { ok, no, m }); w.postMessage({ id: n, m }); }) : job(m));
+})();
+const grain = crew({ noise: 1 }).then((r) => setNoise(r.noise));
+const table = (k) => { const T = new Float32Array(of[k].length * 4), c = new THREE.Color(), names = []; of[k].forEach((i, j) => { const it = items[i]; colorOf(it, c); if (k === "bones" && boneColors) { let n = names.indexOf(it.n); if (n < 0) n = names.push(it.n) - 1; c.set(PAL[n % PAL.length]); } T.set([c.r, c.g, c.b, extra(it)], j * 4); }); return T; };
+const fetchGeo = (k, fine) => bin(fine ? k + "+" : k, (parts) => crew({ k, fine, parts, counts: of[k].map((i) => (fine ? items[i].all : items[i].c)), T: table(k), pits: k === "bones" ? meta.pits : null, lo: meta.lo, span: meta.span, keep: !fine && !!meta.layers[k].n0 }));
+
+const BALL = new THREE.Sphere(new THREE.Vector3(0, 1.55, 0), 0.5); // nothing is ever left out of the picture by its place, so nobody has to work out how big it is
+// A layer on the graphics card. sets[0]: the best triangles there are; sets[1]: the light ones, once the fine ones have come (they move under the finger)
+function put(k, g) {
+  const was = L[k], P = new THREE.BufferAttribute(g.pos, 3), N = new THREE.BufferAttribute(g.nor, 4, true), C = new THREE.BufferAttribute(g.col, 4, true), F = g.F && new THREE.BufferAttribute(g.F, 4), made = [];
+  const base = () => { const b = new THREE.BufferGeometry(); b.setAttribute("position", P); b.setAttribute("normal", N); b.setAttribute("color", C); b.boundingSphere = BALL; if (k === "bones") b.setAttribute("rest", P); if (F) b.setAttribute("fib", F); made.push(b); return b; };
+  const set = (idx, at) => ({ idx, at, solid: null, ghost: null }), l = { pos: g.pos, nor: g.nor, col: g.col, own: g.own, lit: g.lit, ten: g.ten, box: g.box, idx: g.idx, P, N, C, base, made, sets: [] };
+  if (was) { of[k].reduce((o, i) => { const it = items[i]; it.li = it.i; it.lc = it.c; it.i = o; it.c = it.all; return o + it.all; }, 0); l.sets = [set(g.idx, (it) => [it.i, it.c]), set(was.idx, (it) => [it.li, it.lc])]; } else l.sets = [set(g.idx, (it) => [it.i, it.c])];
+  if (was) { l.solid = was.solid; l.ghost = was.ghost; l.veil = was.veil; } else {
+    const mk = (m, order) => { const x = new THREE.Mesh(new THREE.BufferGeometry(), m); x.frustumCulled = false; x.renderOrder = order; x.castShadow = x.receiveShadow = order < 1; x.customDepthMaterial = studio.deep; x.visible = false; scene.add(x); return x; };
+    l.solid = mk(plainNow ? liteOf(k) : matOf(k), FRONT.indexOf(k) / 100); l.ghost = mk(M.ghost, 2); l.veil = mk(veil, 1.5); }
+  speed.run = false; L[k] = l; rebuild(k); if (was) was.made.forEach((b) => b.dispose());
+}
+// what usually lies in front is drawn first, so what it covers costs nothing
+const FRONT = ["skin", "fascia", "muscles", "attach", "organs", "veins", "arteries", "nerves", "lymph", "senses", "joints", "teeth", "bones", "brain"];
+const load = (k) => (pending[k] ??= (async () => { speed.busy++; try { const [g] = await Promise.all([fetchGeo(k, false), grain, warmLayer(k)]); put(k, g); } finally { speed.busy--; } })().catch((e) => { delete pending[k]; toast("This layer did not load. Check your connection and try again."); throw e; }));
 
 let boneColors = false;
-function paint(k) {
-  const l = L[k], c = new THREE.Color(), names = []; let x = 255;
-  items.forEach((it) => { if (it.k !== k) return; colorOf(it, c); x = extra(it);
-    if (k === "bones" && boneColors) { let i = names.indexOf(it.n); if (i < 0) i = names.push(it.n) - 1; c.set(PAL[i % PAL.length]); }
-    for (let q = it.i; q < it.i + it.c; q++) { const v = l.idx[q] * 4; l.col[v] = c.r * 255; l.col[v + 1] = c.g * 255; l.col[v + 2] = c.b * 255; l.col[v + 3] = l.T ? l.T[l.idx[q]] : x; } });
-  if (k === "bones" && meta.pits) for (const [x, y, z, r, w] of meta.pits) for (let v = 0; v < l.pos.length / 3; v++) { const a = l.pos[v * 3] - x; if (a > r || a < -r) continue; const b = l.pos[v * 3 + 1] - y; if (b > r || b < -r) continue; const c2 = l.pos[v * 3 + 2] - z, d = Math.sqrt(a * a + b * b + c2 * c2) / r; if (d < 1) { const m = 1 - w * 0.8 * Math.min(1, (1 - d) * 2.2); for (let e = 0; e < 3; e++) l.col[v * 4 + e] *= m; } }
-  if (l.lit) for (let v = 0; v < l.lit.length; v++) { const s = (l.lit[v] / 255) ** 0.7; if (s < 1) { l.col[v * 4] *= s ** 0.86; l.col[v * 4 + 1] *= s; l.col[v * 4 + 2] *= s ** 1.12; } }
-  l.C.needsUpdate = true; dirty = true;
-}
+function paint(k) { const l = L[k]; fill(l.col, { own: l.own, pos: l.pos, lit: l.lit, ten: l.ten }, table(k), k === "bones" ? meta.pits : null); l.C.needsUpdate = true; dirty = true; }
+// which triangles of a layer are drawn, solid and faded
 function rebuild(k) {
-  const l = L[k]; if (!l) return; const a = l.solid.geometry.index, g = l.ghost.geometry.index; let na = 0, ng = 0;
-  items.forEach((it, i) => { if (it.k !== k || st[i] === HIDE) return; const part = l.idx.subarray(it.i, it.i + it.c); if (st[i] === VIS) { a.array.set(part, na); na += it.c; } else { g.array.set(part, ng); ng += it.c; } });
-  if (k === "senses") eye.value = items.some((it, i) => it.n === "Iris" && st[i] === VIS) ? 1 : 0; a.needsUpdate = g.needsUpdate = true; l.solid.geometry.setDrawRange(0, na); l.ghost.geometry.setDrawRange(0, ng); l.solid.visible = na > 0; l.ghost.visible = ng > 0; l.veil.visible = glass && ng > 0; dirty = true;
+  const l = L[k]; if (!l) return; const list = of[k], now = new Uint8Array(list.length); let same = l.now && l.now.length === now.length, na = 0, ng = 0; list.forEach((i, j) => { now[j] = st[i]; if (same && l.now[j] !== st[i]) same = false; }); if (glass !== l.glass) { l.glass = glass; same = false; }
+  if (same) return; l.now = now; dirty = true;
+  for (const s of l.sets) { na = ng = 0; list.forEach((i, j) => { const n = s.at(items[i])[1]; if (now[j] === VIS) na += n; else if (now[j] === GHOST) ng += n; });
+    for (const [name, want, n] of [["solid", VIS, na], ["ghost", GHOST, ng]]) { if (!n) { if (s[name]) s[name].setDrawRange(0, 0); continue; } if (!s[name]) { s[name] = l.base(); s[name].setIndex(new THREE.BufferAttribute(new Uint32Array(s.idx.length), 1)); }
+      const a = s[name].index; let o = 0; list.forEach((i, j) => { if (now[j] !== want) return; const [q, c] = s.at(items[i]); a.array.set(s.idx.subarray(q, q + c), o); o += c; }); a.clearUpdateRanges(); a.addUpdateRange(0, n); a.needsUpdate = true; s[name].setDrawRange(0, n); } }
+  if (k === "senses") eye.value = items.some((it, i) => it.n === "Iris" && st[i] === VIS) ? 1 : 0; l.solid.visible = na > 0; l.ghost.visible = ng > 0; l.veil.visible = glass && ng > 0; wear(l, l.low ? 1 : 0);
 }
+// puts the fine (0) or the light (1) triangles on
+function wear(l, n) { const s = l.sets[n] || l.sets[0]; l.low = s !== l.sets[0]; if (s.solid) l.solid.geometry = s.solid; if (s.ghost) l.ghost.geometry = l.veil.geometry = s.ghost; }
+const wearAll = (n) => { for (const k in L) wear(L[k], n); if (sel >= 0) pickOut(items[sel], n); };
 
 /* ---------- state ---------- */
 const save = () => { undo.push(st.slice()); if (undo.length > 60) undo.shift(); };
@@ -90,7 +140,7 @@ async function apply(fn, keep) {
   if (!keep) save();
   const need = new Set(); items.forEach((it, i) => { st[i] = fn(it, i); if (st[i] !== HIDE) need.add(it.k); });
   const miss = [...need].filter((k) => !L[k]); if (miss.length) { busy(true); try { await Promise.all(miss.map(load)); } catch { /* the toast already explains */ } busy(false); }
-  Object.keys(L).forEach(rebuild); if (cut) placeCap(); if (sel >= 0 && st[sel] === HIDE) select(-1); sync();
+  Object.keys(L).forEach(rebuild); if (jaw && jaw.on) setJaw(...jawNow); if (cut) placeCap(); if (sel >= 0 && st[sel] === HIDE) select(-1); sync();
 }
 const boxOf = (list) => { const b = new THREE.Box3(); list.forEach((it) => b.union(new THREE.Box3(new THREE.Vector3(...it.b.slice(0, 3)), new THREE.Vector3(...it.b.slice(3))))); return b; };
 let fly = null;
@@ -112,12 +162,14 @@ const FACE = new THREE.Box3(new THREE.Vector3(-0.075, 1.485, -0.055), new THREE.
 const selMesh = [new THREE.Mesh(new THREE.BufferGeometry(), M.xray), new THREE.Mesh(new THREE.BufferGeometry(), M.sel)];
 selMesh.forEach((x, i) => { x.renderOrder = 3 + i; x.frustumCulled = false; x.visible = false; scene.add(x); });
 const SIDE = { R: "Right", L: "Left", "": "Midline" };
+// the chosen structure alone, drawn over its layer. Never dispose this: its buffers are the layer's own, and Safari then stops drawing the whole layer
+function pickOut(it, n) { const l = L[it.k], s = l.sets[n] || l.sets[0]; if (!s.pick) { s.pick = l.base(); s.pick.setIndex(new THREE.BufferAttribute(s.idx, 1)); } s.pick.setDrawRange(...s.at(it)); selMesh.forEach((x) => { x.geometry = s.pick; }); }
 function select(i) {
   if (i >= 0 && !L[items[i].k]) i = -1; /* its layer did not load */ sel = i; const it = items[i], card = $("#card"); card.hidden = i < 0; dirty = true; document.body.classList.toggle("has-card", i >= 0);
   selMesh.forEach((x) => { x.visible = i >= 0; }); M.sel.transparent = true; M.sel.opacity = !it ? 1 : THIN.has(it.k) ? 0.85 : it.k === "bones" ? 0.4 : 0.55; M.sel.depthWrite = false;
   if (!keepMarks) { const b = i >= 0 && it.k !== "attach" && BONES.includes(it.n) ? it : null; if (b !== lmBone) { lmBone = b; refreshMarks(); if (b) look(boxOf([b]), null, 1.3); } }
   if (i < 0) { showVias(null); return; } backTo = -1; if (!quiz) mayPush(); stars();
-  const l = L[it.k]; if (!l.pick) { l.pick = l.base(); l.pick.setIndex(new THREE.BufferAttribute(l.idx, 1)); } l.pick.setDrawRange(it.i, it.c); selMesh.forEach((x) => { x.geometry = l.pick; }); // never dispose this: its buffers are the layer's own, and Safari then stops drawing the whole layer
+  pickOut(it, 0);
   $("#name").textContent = it.n; $("#side").textContent = SIDE[it.s]; $("#group").textContent = showRoute(it, i) ? { arteries: "Artery", veins: "Vein", nerves: "Nerve" }[it.k] : it.g; showVias(quiz ? null : it, i);
   const rows = INFO[it.n] || []; $("#info").replaceChildren(...rows.flatMap(([a, b]) => { const t = document.createElement("dt"), d = document.createElement("dd"); t.textContent = a; d.textContent = b; return [t, d]; }));
   const pg = pageOf(it), at = PG.s[it.n] || []; $("#ref").hidden = !pg && !at.length; if (at.length) pageLinks($("#ref"), at, pg && at.includes(pg.p) ? pg.p : 0); else if (pg) $("#ref").textContent = `Book p. ${pg.p}: ${pg.t}`;
@@ -174,8 +226,12 @@ function hit(x, y, want) {
   for (let i = 0; i < items.length; i++) {
     if (st[i] !== want) continue; const it = items[i], l = L[it.k]; if (!l) continue;
     let a = 0, b = best; if (!(jaw && it.mv)) for (let e = 0; e < 3 && a <= b; e++) { const oo = o.getComponent(e), inv = 1 / d.getComponent(e), p = (it.b[e] - oo) * inv, q = (it.b[e + 3] - oo) * inv; a = Math.max(a, Math.min(p, q)); b = Math.min(b, Math.max(p, q)); } if (a > b) continue;
-    const P = l.pos, X = l.idx;
-    for (let q = it.i; q < it.i + it.c; q += 3) {
+    const P = l.pos, X = l.idx, BX = jaw && it.mv ? null : l.box, end = it.i + it.c, ix = 1 / d.x, iy = 1 / d.y, iz = 1 / d.z;
+    for (let q = it.i; q < end; q += 3) {
+      if (BX && (q === it.i || q % (CHUNK * 3) === 0)) { // a whole box of triangles that the finger's ray misses is passed over at once
+        for (; q < end; q = (Math.floor(q / (CHUNK * 3)) + 1) * CHUNK * 3) { const o6 = Math.floor(q / (CHUNK * 3)) * 6, x0 = (BX[o6] - o.x) * ix, x1 = (BX[o6 + 3] - o.x) * ix, y0 = (BX[o6 + 1] - o.y) * iy, y1 = (BX[o6 + 4] - o.y) * iy, z0 = (BX[o6 + 2] - o.z) * iz, z1 = (BX[o6 + 5] - o.z) * iz; if (Math.max(0, Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)) <= Math.min(best, Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1)) + 1e-7) break; }
+        if (q >= end) break;
+      }
       const A = X[q] * 3, B = X[q + 1] * 3, C = X[q + 2] * 3, ax = P[A], ay = P[A + 1], az = P[A + 2], e1x = P[B] - ax, e1y = P[B + 1] - ay, e1z = P[B + 2] - az, e2x = P[C] - ax, e2y = P[C + 1] - ay, e2z = P[C + 2] - az;
       const px = d.y * e2z - d.z * e2y, py = d.z * e2x - d.x * e2z, pz = d.x * e2y - d.y * e2x, det = e1x * px + e1y * py + e1z * pz; if (Math.abs(det) < 1e-16) continue;
       const iv = 1 / det, tx = o.x - ax, ty = o.y - ay, tz = o.z - az, u = (tx * px + ty * py + tz * pz) * iv; if (u < 0 || u > 1) continue;
@@ -405,11 +461,13 @@ function pickMarks() { document.querySelectorAll("#picklist button").forEach((b)
 LAYERS.forEach(([k, name]) => { const b = el("button", { textContent: name }); b.dataset.pk = k; b.onclick = () => { pickK = k; $("#pq").value = ""; pickList(); }; $("#pickkinds").append(b); });
 [["", "Both sides"], ["R", "Right"], ["L", "Left"]].forEach(([v, t]) => { const b = el("button", { textContent: t }); b.setAttribute("aria-pressed", v === pickS); b.onclick = () => { pickS = v; [...$("#pickside").children].forEach((x) => x.setAttribute("aria-pressed", x === b)); pickMarks(); }; $("#pickside").append(b); });
 $("#pq").oninput = pickList; $("#pall").onclick = () => apply((it, i) => (it.k === pickK && (!pickS || !it.s || it.s === pickS) ? VIS : st[i])); $("#pclear").onclick = () => apply((it, i) => (it.k === pickK && (!pickS || !it.s || it.s === pickS) ? HIDE : st[i]));
+// the small pictures come after the skull; until then their place is empty
+const pics = [], pic = (k) => { const x = el("img", { alt: "", width: 52, height: 52, src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E" }); pics.push([k, x]); return x; }, showPics = () => bin("icons").then((b) => { const I = JSON.parse(HN.text(b)); pics.forEach(([k, x]) => { x.src = I[k] || I.bones; }); }).catch(() => setTimeout(showPics, 8000));
 const pickBtn = el("button"); pickBtn.innerHTML = '<svg viewBox="0 0 52 52" width="52" height="52" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 15l4 4 7-8M8 35l4 4 7-8M27 16h17M27 36h17"/></svg><span>Pick</span>'; pickBtn.dataset.pick = 1; pickBtn.setAttribute("aria-label", "Pick single structures"); pickBtn.onclick = () => sheet("pick"); $("#quick").append(pickBtn);
-const markBtn = el("button", {}, el("img", { src: ICONS.marks || ICONS.bones, alt: "", width: 52, height: 52 }), el("span", { textContent: "Landmarks" })); markBtn.dataset.marks = 1; markBtn.setAttribute("aria-label", "Landmarks");
+const markBtn = el("button", {}, pic("marks"), el("span", { textContent: "Landmarks" })); markBtn.dataset.marks = 1; markBtn.setAttribute("aria-label", "Landmarks");
 markBtn.onclick = async () => { selectMark(-1); if (bone) { const was = shown.length; lmAll = false; closeMarks(); if (was) { refreshMarks(); return; } } lmAll = !lmAll; if (lmAll && layerState("bones") !== VIS) await apply((it, i) => (it.k === "bones" || it.k === "teeth" ? VIS : st[i])); refreshMarks(); };
-const openBtn = el("button", {}, el("img", { src: ICONS.open || ICONS.bones, alt: "", width: 52, height: 52 }), el("span", { textContent: "Open skull" })); openBtn.dataset.cut = "open"; openBtn.setAttribute("aria-pressed", false);
-QUICK.forEach((k) => { const b = el("button", {}, el("img", { src: ICONS[k], alt: "", width: 52, height: 52 }), el("span", { textContent: { organs: "Glands", senses: "Eye, ear", brain: "Brain", lymph: "Lymph" }[k] || LAYERS.find((l) => l[0] === k)[1] })); b.dataset.quick = k; b.onclick = () => { const to = layerState(k) === VIS ? HIDE : VIS; apply((it, i) => (it.k === k || (k === "bones" && it.k === "teeth") || (k === "muscles" && it.k === "fascia" && /aponeurosis/.test(it.n)) ? to : st[i])); }; $("#quick").append(b); if (k === "bones") $("#quick").append(markBtn, openBtn); });
+const openBtn = el("button", {}, pic("open"), el("span", { textContent: "Open skull" })); openBtn.dataset.cut = "open"; openBtn.setAttribute("aria-pressed", false);
+QUICK.forEach((k) => { const b = el("button", {}, pic(k), el("span", { textContent: { organs: "Glands", senses: "Eye, ear", brain: "Brain", lymph: "Lymph" }[k] || LAYERS.find((l) => l[0] === k)[1] })); b.dataset.quick = k; b.onclick = () => { const to = layerState(k) === VIS ? HIDE : VIS; apply((it, i) => (it.k === k || (k === "bones" && it.k === "teeth") || (k === "muscles" && it.k === "fascia" && /aponeurosis/.test(it.n)) ? to : st[i])); }; $("#quick").append(b); if (k === "bones") $("#quick").append(markBtn, openBtn); });
 BOOK.forEach((c) => { if (c.part) return $("#booklist").append(el("li", { className: "part" }, el("bdi", { textContent: c.part, dir: "ltr" })));
   const b = el("button", { className: c.sub ? "chap sub" : "chap" }, el("bdi", { textContent: c.t, dir: "ltr" }), el("span", { textContent: c.p ? `p. ${c.p}` : "" })); b.onclick = () => open(c); $("#booklist").append(el("li", {}, b)); });
 [[null, "Whole skull"], ...BONES.map((b) => [b, b])].forEach(([b, t]) => { const x = el("button", {}, el("bdi", { textContent: t })); x.onclick = () => openBone(b); $("#bonegrid").append(x); });
@@ -428,11 +486,11 @@ const CASE = ["Frontal bone", "Occipital bone", "Sphenoid bone", "Ethmoid bone",
 function placeCap() {
   if (!cut || !meta.cap) { if (cap) cap.visible = false; return; } caseOf ??= ["R", "L"].map((s) => items.map((it, i) => i).filter((i) => items[i].k === "bones" && CASE.includes(items[i].n) && (!items[i].s || items[i].s === s)));
   const roofOnly = plane.normal.y > 0.5, on = caseOf.map((l) => l.every((i) => st[i] === VIS || (roofOnly && /Sphen|Ethm|Temp/.test(items[i].n)))); if (!on[0] && !on[1]) { if (cap) cap.visible = false; return; }
-  if (!cap) { capping ??= bin("cap").then((b) => { cap = makeCap(b, meta.cap); scene.add(cap); placeCap(); }).catch(() => { capping = null; }); return; }
+  if (!cap) { capping ??= bin("cap").then(async (b) => { const c = makeCap(b, meta.cap); await warm(c.material, "cap", false, true); cap = c; scene.add(cap); placeCap(); dirty = true; }).catch(() => { capping = null; }); return; }
   cap.visible = true; cap.material.uniforms.show.value.set(+on[0], +on[1]); cap.position.set(0, 1.6, 0.04); cap.position.addScaledVector(plane.normal, -plane.distanceToPoint(cap.position)); cap.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), plane.normal); dirty = true;
 }
 function setCut(a) { cut = a; $("#slide").hidden = !a; document.querySelectorAll("[data-cut]").forEach((b) => b.setAttribute("aria-pressed", (b.dataset.cut || null) === a)); if (a) { const [n, lo, hi, v] = CUTS[a]; plane.normal.set(...n).normalize(); Object.assign($("#slide"), { min: lo, max: hi, step: 0.0005, value: v }); level(v); } renderer.clippingPlanes = a ? [plane] : []; placeCap(); dirty = true; }
-document.querySelectorAll("[data-cut]").forEach((b) => { b.onclick = () => { const a = b.dataset.cut || null; if (a === "open") return openSkull(); setCut(a); if (a) look(HEAD, { x: [1, 0, 0], z: [0, 0, 1], y: [0, 1, -0.01] }[a]); }; });
+document.querySelectorAll("[data-cut]").forEach((b) => { b.onclick = async () => { const a = b.dataset.cut || null; if (a === "open") return openSkull(); if (a) await cutWarm(); setCut(a); if (a) look(HEAD, { x: [1, 0, 0], z: [0, 0, 1], y: [0, 1, -0.01] }[a]); }; });
 const INNER = new THREE.Box3(new THREE.Vector3(-0.072, 1.56, -0.055), new THREE.Vector3(0.072, 1.6, 0.135));
 let brainWas = null, saw = 0;
 // the saw passes down to the level of the cut, or back up
@@ -440,7 +498,7 @@ const sawTo = (from, to, then) => { const id = ++saw, t0 = performance.now(), st
 async function openSkull() {
   sheet(null); closeMarks(); select(-1); if (cut === "open") { const top = 1.735; sawTo(+$("#slide").value, top, () => setCut(null)); if (brainWas) { const w = brainWas; brainWas = null; await apply((it, i) => (w.has(i) ? VIS : st[i])); } look(HEAD, [-0.55, 0.3, 1]); return; }
   chapter = null; $("#chip").hidden = true; const w = new Set(items.map((it, i) => i).filter((i) => st[i] !== HIDE && (items[i].k === "brain" || items[i].k === "skin"))); await apply((it, i) => (it.k === "bones" && CASE.includes(it.n) ? VIS : w.has(i) ? HIDE : st[i])); brainWas = w.size ? w : null;
-  setCut("open"); look(INNER, [0, 1, -0.16], 1.06); sawTo(1.735, CUTS.open[3]); toast("Tap Brain to put the brain in, or Open skull again to close it");
+  await cutWarm(); setCut("open"); look(INNER, [0, 1, -0.16], 1.06); sawTo(1.735, CUTS.open[3]); toast("Tap Brain to put the brain in, or Open skull again to close it");
 }
 $("#slide").oninput = (e) => { level(+e.target.value); placeCap(); };
 $("#halfL").onclick = () => apply((it, i) => (it.s === "L" ? HIDE : st[i])); $("#halfR").onclick = () => apply((it, i) => (it.s === "R" ? HIDE : st[i]));
@@ -556,13 +614,13 @@ const mayPush = () => { try { if (!inline && !(history.state && history.state.hn
 addEventListener("popstate", () => { if (!items) return; if (ink) setInk(false); else if (jaw) endJaw(); else if (fol) endFollow(); else if (quiz) endQuiz(); else if (document.querySelector(".sheet:not([hidden])")) sheet(null); else if (mark >= 0) $("#mx").click(); else if (sel >= 0) select(-1); else if (bone || chapter) reset(); else if (!intro) home(); });
 if (!inline && "serviceWorker" in navigator && isSecureContext) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
-  const files = async (c) => { const l = ["./", "manifest.webmanifest", "icon-192.png", "icon-180.png"]; for (const k of HN.names) l.push(...((await c.match(HN.whole(k))) ? [HN.whole(k)] : HN.urls(k))); return l; };
+  const files = async (c) => { const l = ["./", "manifest.webmanifest", "icon-192.png", "icon-180.png"]; for (const k of kept()) l.push(...HN.urls(k)); return l; }, kept = () => HN.names.filter((k) => !k.endsWith("+") || fineOK());
   const keep = async (tell) => { const c = await caches.open("hn"), l = await files(c); let n = 0;
     await Promise.all(l.map((u) => HN.lane(async () => { if (u === "./" || !(await c.match(u))) { const b = await HN.again((t) => HN.pull(u, t)); await c.put(u, new Response(b, { headers: { "content-type": b.type } })); } if (tell) tell(++n, l.length); })));
     try { const css = document.querySelector("link[href*='fonts.googleapis']").href, r = await fetch(css); await c.put(css, r.clone()); for (const [, f] of (await r.text()).matchAll(/url\((https:[^)]+)\)/g)) if (!(await c.match(f))) await c.put(f, await fetch(f)); } catch { /* the page falls back to the device font */ }
     await tidy(c, l); };
   const tidy = async (c, l) => { const want = new Set(l.map((u) => new URL(u, location.href).href)); for (const r of await c.keys()) if (r.url.startsWith(location.origin) && !want.has(r.url)) await c.delete(r); }; // what an older version left behind
-  const label = () => { $("#offline").textContent = db.get("offline", 0) ? "Saved for offline use ✓" : "Save for offline use (7 MB)"; };
+  const label = () => { $("#offline").textContent = db.get("offline", 0) ? "Saved for offline use ✓" : `Save for offline use (${(kept().reduce((s, k) => s + HN.kb(k), 0) / 1024).toFixed(0)} MB)`; };
   $("#appwrap").hidden = false; label(); $("#offline").onclick = async () => { const b = $("#offline"); b.disabled = true; try { await keep((n, m) => { b.textContent = `Saving ${n} of ${m}…`; }); db.set("offline", 1); toast("Saved. It now opens without internet"); } catch { toast("Saving stopped. Check your connection and try again."); } b.disabled = false; label(); };
   setTimeout(async () => { try { if (!db.get("offline", 0)) { const c = await caches.open("hn"); await tidy(c, await files(c)); } else if (navigator.onLine) await keep(); } catch { /* the next visit tries again */ } }, 6000);
   addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); $("#install").hidden = false; $("#install").onclick = () => { e.prompt(); $("#install").hidden = true; }; });
@@ -587,22 +645,27 @@ const JAWK = ["bones", "teeth", "muscles", "joints", "organs"], HX = 0.044, HY =
 let jaw = null, carried = null;
 async function jawReady() {
   if (carried) return; await Promise.all(JAWK.filter((k) => !L[k]).map(load)); const W = await bin("jaw"), w = {}; let at = 0; ["muscles", "joints", "organs"].forEach((k) => { w[k] = W.subarray(at, (at += meta.layers[k].nv)); });
-  carried = JAWK.map((k) => { const l = L[k], seen = new Set(), V = [], A = [], D = []; let lo = Infinity, hi = 0;
-    items.forEach((it) => { if (it.k !== k) return; const disc = /^Articular disc of temporom/.test(it.n), firm = disc || (k === "bones" ? it.n === "Mandible" : k === "teeth" && /^Lower/.test(it.n)); if (!firm && !w[k]) return;
-      for (let q = it.i; q < it.i + it.c; q++) { const v = l.idx[q], a = firm ? 1 : w[k][v] / 255; if (!a || seen.has(v)) continue; seen.add(v); it.mv = 1; V.push(v); A.push(a); D.push(disc ? (l.pos[v * 3] < 0 ? -1 : 1) : 0); lo = Math.min(lo, v); hi = Math.max(hi, v); } });
-    const n = V.length, P0 = new Float32Array(n * 3), N0 = new Int8Array(n * 3); V.forEach((v, i) => { for (let e = 0; e < 3; e++) { P0[i * 3 + e] = l.pos[v * 3 + e]; N0[i * 3 + e] = l.nor[v * 4 + e]; } }); return { l, V: Uint32Array.from(V), A: Float32Array.from(A), D: Int8Array.from(D), P0, N0, lo, hi }; });
-  L.bones.solid.geometry.setAttribute("rest", new THREE.BufferAttribute(L.bones.pos.slice(), 3)); // the grain of the bone stays with the bone
+  // parts: for every structure that moves, its points (those of the light triangles first), where they are at rest, and how much each goes with the jaw
+  carried = JAWK.map((k) => { const l = L[k], seen = new Set(), parts = [], n0 = meta.layers[k].n0 || Infinity;
+    items.forEach((it, i) => { if (it.k !== k) return; const disc = /^Articular disc of temporom/.test(it.n), firm = disc || (k === "bones" ? it.n === "Mandible" : k === "teeth" && /^Lower/.test(it.n)); if (!firm && !w[k]) return; const V = [], U = [];
+      for (let q = it.i; q < it.i + it.c; q++) { const v = l.idx[q]; if ((firm || w[k][v]) && !seen.has(v)) { seen.add(v); (v < n0 ? V : U).push(v); } } if (!V.length && !U.length) return; it.mv = 1; const all = Uint32Array.from([...V, ...U]), n = all.length, P0 = new Float32Array(n * 3), N0 = new Int8Array(n * 3), end = (a) => (a.length ? [a.reduce((m, v) => Math.min(m, v), Infinity), a.reduce((m, v) => Math.max(m, v), 0)] : null);
+      all.forEach((v, x) => { for (let e = 0; e < 3; e++) { P0[x * 3 + e] = l.pos[v * 3 + e]; N0[x * 3 + e] = l.nor[v * 4 + e]; } }); parts.push({ i, V: all, light: V.length, A: Float32Array.from(all, (v) => (firm ? 1 : w[k][v] / 255)), side: disc ? (l.pos[all[0] * 3] < 0 ? -1 : 1) : 0, P0, N0, ends: [end(V), end(U)] }); });
+    return { l, parts }; });
+  { const r = new THREE.BufferAttribute(L.bones.pos.slice(), 3), b = L.bones; b.made.forEach((g) => g.setAttribute("rest", r)); const was = b.base; b.base = () => { const g = was(); g.setAttribute("rest", r); return g; }; } // the grain of the bone stays with the bone
 }
 // o: mouth open 0 to 1, f: forward 0 to 1, s: chin to the left (+1) or to the right (-1)
-function setJaw(o, f, s) {
+let jawNow = [0, 0, 0], jawHalf = false; // jawHalf: only the light triangles are in place, the fine ones follow when the picture stands still (rest)
+function setJaw(o, f, s, fully = false) {
+  jawNow = [o, f, s]; jawHalf = false;
   const deg = Math.PI / 180, base = 9.5 * ease((o - 0.3) / 0.7) + 9 * f, r = base + 9 * Math.max(0, s), l = base + 9 * Math.max(0, -s), down = (u) => 4.5 * ease(u / 9), sink = (down(r) + down(l)) / 2, turn2 = 28 * o * deg + (f || s ? (2.9 * Math.min(1, Math.max(f, Math.abs(s)) * 3) - sink) / 79 : 0); // the front teeth just clear each other
   const R = [-HX, HY - down(r) / 1000, HZ + r / 1000], E = [HX, HY - down(l) / 1000, HZ + l / 1000], ax = new THREE.Vector3(E[0] - R[0], E[1] - R[1], E[2] - R[2]).normalize(), m = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromAxisAngle(ax, turn2).multiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), ax))).elements, my = (R[1] + E[1]) / 2, mz = (R[2] + E[2]) / 2;
-  for (const { l: L1, V, A, D, P0, N0, lo, hi } of carried) { const P = L1.pos, N = L1.nor;
-    for (let i = 0, q = 0; i < V.length; i++, q += 3) { const v = V[i] * 3, u = V[i] * 4, a = A[i], x = P0[q], y = P0[q + 1], z = P0[q + 2];
-      if (D[i]) { const t = D[i] < 0 ? r : l; P[v + 1] = y - (down(t) * 0.95) / 1000; P[v + 2] = z + (t * 0.88) / 1000; continue; } // the disc glides with the head, but does not turn
-      const Y = y - HY, Z = z - HZ, X1 = m[0] * x + m[4] * Y + m[8] * Z, Y1 = m[1] * x + m[5] * Y + m[9] * Z + my, Z1 = m[2] * x + m[6] * Y + m[10] * Z + mz; P[v] = x + (X1 - x) * a; P[v + 1] = y + (Y1 - y) * a; P[v + 2] = z + (Z1 - z) * a;
-      const nx = N0[q], ny = N0[q + 1], nz = N0[q + 2], ex = nx + (m[0] * nx + m[4] * ny + m[8] * nz - nx) * a, ey = ny + (m[1] * nx + m[5] * ny + m[9] * nz - ny) * a, ez = nz + (m[2] * nx + m[6] * ny + m[10] * nz - nz) * a, k = 127 / (Math.hypot(ex, ey, ez) || 1); N[u] = ex * k; N[u + 1] = ey * k; N[u + 2] = ez * k; }
-    [[L1.P, 3], [L1.N, 4]].forEach(([b, n]) => { b.clearUpdateRanges(); b.addUpdateRange(lo * n, (hi - lo + 1) * n); b.needsUpdate = true; }); }
+  for (const { l: L1, parts } of carried) { const P = L1.pos, N = L1.nor; let any = false;
+    for (const { i: who, V, light, A, side, P0, N0, ends } of parts) { if (st[who] === HIDE) continue; const part = L1.low && !fully && light < V.length, n = part ? light : V.length; if (part) jawHalf = true; any = true;
+      if (side) { const t = side < 0 ? r : l, dy = (down(t) * 0.95) / 1000, dz = (t * 0.88) / 1000; for (let i = 0, q = 0; i < n; i++, q += 3) { const v = V[i] * 3; P[v + 1] = P0[q + 1] - dy; P[v + 2] = P0[q + 2] + dz; } } // the disc glides with the head, but does not turn
+      else for (let i = 0, q = 0; i < n; i++, q += 3) { const v = V[i] * 3, u = V[i] * 4, a = A[i], x = P0[q], y = P0[q + 1], z = P0[q + 2], Y = y - HY, Z = z - HZ, X1 = m[0] * x + m[4] * Y + m[8] * Z, Y1 = m[1] * x + m[5] * Y + m[9] * Z + my, Z1 = m[2] * x + m[6] * Y + m[10] * Z + mz; P[v] = x + (X1 - x) * a; P[v + 1] = y + (Y1 - y) * a; P[v + 2] = z + (Z1 - z) * a;
+        const nx = N0[q], ny = N0[q + 1], nz = N0[q + 2], ex = nx + (m[0] * nx + m[4] * ny + m[8] * nz - nx) * a, ey = ny + (m[1] * nx + m[5] * ny + m[9] * nz - ny) * a, ez = nz + (m[2] * nx + m[6] * ny + m[10] * nz - nz) * a, k = 127 / (Math.sqrt(ex * ex + ey * ey + ez * ez) || 1); N[u] = ex * k; N[u + 1] = ey * k; N[u + 2] = ez * k; }
+      ends.forEach((e, x) => { if (e && !(x && part)) { L1.P.addUpdateRange(e[0] * 3, (e[1] - e[0] + 1) * 3); L1.N.addUpdateRange(e[0] * 4, (e[1] - e[0] + 1) * 4); } }); }
+    if (any) L1.P.needsUpdate = L1.N.needsUpdate = true; }
   dirty = true;
 }
 const jawAt = (v) => { const m = jaw.mv; jaw.v = v; if (m === "open" || m === "close") setJaw(v, 0, 0); else if (m === "side") setJaw(0, 0, v); else setJaw(0, v, 0); $("#jslide").value = m === "side" ? (v + 1) / 2 : v; jawSay(); };
@@ -632,7 +695,7 @@ async function startJaw(mv = "open", mus = null) {
   if (fol) await endFollow(false); if (jaw) return jawGo(mv, mus); sheet(null); closeMarks(); select(-1); setCut(null); setColors(false); lmAll = false; chapter = null; $("#chip").hidden = true; busy(true); try { await jawReady(); } catch { toast("This did not load. Check your connection and try again."); return; } finally { busy(false); }
   jaw = { back: st.slice(), joint: false }; setGlass(true); document.body.classList.add("mode"); $("#jawp").hidden = false; mayPush(); await jawGo(mv, mus);
 }
-async function endJaw(show = true) { const w = jaw.back; setJaw(0, 0, 0); carried.forEach(({ l, V, P0, N0 }) => V.forEach((v, i) => { for (let e = 0; e < 3; e++) { l.pos[v * 3 + e] = P0[i * 3 + e]; l.nor[v * 4 + e] = N0[i * 3 + e]; } })); jaw = null; setGlass(false); document.body.classList.remove("mode"); $("#jawp").hidden = true; if (show) { await apply((it, i) => w[i], true); look(FACE, [-0.55, 0.06, 1], 1.08); } }
+async function endJaw(show = true) { const w = jaw.back; carried.forEach(({ l, parts }) => { parts.forEach(({ V, P0, N0 }) => V.forEach((v, i) => { for (let e = 0; e < 3; e++) { l.pos[v * 3 + e] = P0[i * 3 + e]; l.nor[v * 4 + e] = N0[i * 3 + e]; } })); [l.P, l.N].forEach((b) => { b.clearUpdateRanges(); b.needsUpdate = true; }); }); jawHalf = false; dirty = true; jaw = null; setGlass(false); document.body.classList.remove("mode"); $("#jawp").hidden = true; if (show) { await apply((it, i) => w[i], true); look(FACE, [-0.55, 0.06, 1], 1.08); } }
 function jawFrame(now) {
   const dt = Math.min(0.1, (now - (jaw.at || now)) / 1000); jaw.at = now; if (!jaw.play || !jaw.on) return; jaw.t += dt; let v;
   if (jaw.mv === "side") v = Math.sin((jaw.t / 5.2) * Math.PI * 2); else { const B = BEAT[jaw.mv], T = jaw.t % B.at(-1)[0], i = B.findIndex((b) => b[0] > T), a = B[i - 1], b = B[i]; v = a[1] + (b[1] - a[1]) * ease((T - a[0]) / (b[0] - a[0])); }
@@ -646,31 +709,17 @@ $("#jx").onclick = () => endJaw(); $("#jbook").onclick = async () => { await end
 document.querySelectorAll("[data-jtab]").forEach((b) => { b.onclick = () => (b.dataset.jtab === "mus" ? jawGo(ACTS[jaw.mus || "Temporalis"][0][0], jaw.mus || "Temporalis") : jawGo(jaw.mv)); });
 
 /* ---------- follow a vessel or a nerve along its course ---------- */
-const ROOT = { "Trigeminal nerve (V)": "Trigeminal ganglion" }, ABOVE = { "Trigeminal ganglion": "Sensory root of trigeminal nerve", "Confluence of sinuses": "Transverse sinus", "Sigmoid sinus": "Internal jugular vein" };
-const canFollow = (it) => THIN.has(it.k) && !/gangli(on|a)\b|plexus|^Roots |^Ganglionic|^Spinal/i.test(it.n), nets = {}, netOf = (i) => (nets[i] ??= net(L[items[i].k], items[i]));
-const parentOf = (i) => { const it = items[i]; if (/root of trigeminal/.test(it.n)) return -1; const n = ABOVE[it.n] || ROOT[it.g] || it.g; return items.findIndex((x) => x.k === it.k && x.n === n && (x.s === it.s || !x.s || !it.s)); };
-function startOf(n, k) { const a = farthest(n, 0), b = farthest(n, a), far = (v) => (k === "nerves" ? Math.abs(n.P[v][0]) + Math.abs(n.P[v][2] - 0.03) : n.P[v][1]); return far(a) < far(b) ? a : b; } // a nerve starts near the brainstem or the spine, a vessel from below
-// the branches a structure ends in, where the model does not show it by itself
-const LAST = { "Mandibular nerve": /division/, "Facial nerve (VII)": /branch(es)? of facial nerve$/, "Superficial temporal artery": /^(Frontal|Parietal) branch/, "Internal carotid artery": /^(Anterior|Middle) cerebral/, "Maxillary artery": /^Sphenopalatine/, "External carotid artery": /^(Maxillary|Superficial temporal) artery/, "Lingual artery": /^Deep lingual/, "Vagus nerve (X)": /^$/, "Glossopharyngeal nerve (IX)": /^$/, "Posterior division of mandibular nerve": /^(Auriculotemporal|Lingual|Inferior alveolar) nerve/, "Nasociliary nerve": /^(Anterior ethmoidal|Infratrochlear) nerve/, "Ophthalmic artery": /^(Supratrochlear|Dorsal nasal) artery/ };
+const canFollow = (it) => THIN.has(it.k) && !/gangli(on|a)\b|plexus|^Roots |^Ganglionic|^Spinal/i.test(it.n);
+let courses = null, coming = null; const getCourses = () => (coming ??= bin("courses").then((B) => { // courses.js wrote this file when the app was built
+  const n = new DataView(B.buffer, B.byteOffset).getUint32(0, true), out = new Map(); let at = 4 + n; const next = () => { let z = 0, k = 1, b; do { b = B[at++]; z += (b & 127) * k; k *= 128; } while (b > 127); return z & 1 ? -(z + 1) / 2 : z / 2; };
+  JSON.parse(HN.text(B.subarray(4, 4 + n))).forEach(([i, runs, ev]) => { const line = runs.flatMap(([w, c]) => Array.from({ length: c }, () => ({ p: [0, 0, 0], r: 0, i: w }))); for (let e = 0; e < 4; e++) { let a = 0, b = 0; line.forEach((q) => { b += next(); a += b; if (e < 3) q.p[e] = a / 1e5; else q.r = a / 1e5; }); }
+    out.set(i, { line, ev: ev.map(([s, t, w, x]) => { const type = ["start", "part", "via", "join", "ganglion", "branch", "end"][t], o = { s, type, i: w }; if (type === "via") [o.m, o.side] = x; else if (type === "part") o.from = x; else if (type === "end") o.into = x || []; else if (x) o.kids = x; return o; }) }); }); courses = out;
+}).catch((e) => { coming = null; throw e; })), courseOf = (i) => courses.get(i);
 const ENDS = { "Facial nerve (VII)": ["Ends as", "Temporal, zygomatic, buccal, marginal mandibular and cervical branches"], "Vagus nerve (X)": ["Goes on", "Down into the chest and the abdomen"], "Vertebral artery": ["Joins", "The other vertebral artery, to form the basilar artery"], "Chorda tympani": ["Joins", "Lingual nerve"], "Superficial temporal artery": ["Ends as", "Frontal and parietal branches"], "Internal jugular vein": ["Joins", "Subclavian vein, to form the brachiocephalic vein"] };
-function courseOf(i) {
-  const k = items[i].k, chain = [i]; for (let j = parentOf(i); j >= 0 && !chain.includes(j); j = parentOf(j)) chain.unshift(j);
-  const J = chain.slice(1).map((c, x) => meet(netOf(chain[x]), netOf(c))), legs = chain.map((c, x) => { const n = netOf(c), from = x ? J[x - 1][1] : startOf(n, k), to = x < J.length ? J[x][0] : farthest(n, from); return middle(n, from, to).map((p) => ({ ...p, i: c })); });
-  let line = even(legs.flat()); if (!line) return null; const mine = line.findIndex((p) => p.i === i), lead = Math.round((k === "nerves" ? 0.2 : 0.035) / 0.0008); if (mine > lead) line = line.slice(mine - lead); if (k === "veins") line.reverse();
-  const ev = [], near = (pts, ok, max, first = 0) => { let m = max, w = -1; const D = line.map((q, j) => { if (!ok(q, j)) return 9; let d = 9; for (const p of pts) d = Math.min(d, Math.hypot(q.p[0] - p[0], q.p[1] - p[1], q.p[2] - p[2])); if (d < m) { m = d; w = j; } return d; }); return first && w >= 0 ? D.findIndex((d) => d < m + first) : w; };
-  line.forEach((p, j) => { if (!j) ev.push({ s: 0, type: "start", i: p.i }); else if (line[j - 1].i !== p.i) { if (j < 7) ev[0].i = p.i; else ev.push({ s: j, type: "part", i: p.i, from: line[j - 1].i }); } });
-  const own = items[i], onto = new Set(chain.map((c) => items[c].n));
-  new Set(line.map((p) => p.i)).forEach((c) => { let after = 0; viaOf(items[c].n).forEach((m) => { const M1 = MARKS[m], s = items[c].s === "L" && !M1.one ? -1 : 1; if (ev.some((e) => e.m === m) || (items[c].n === "Maxillary nerve" && M1.n === "Inferior orbital fissure" && c !== i && !onto.has("Infraorbital nerve"))) return; // only the infraorbital nerve goes on through this fissure
-    const w = near([...M1.p, ...(M1.q || []).flat(), M1.p2].filter((p) => Array.isArray(p) && p.length === 3).map((p) => [p[0] * s, p[1], p[2]]), (q, j) => q.i === c && j >= after, M1.t === "f" && !/fissure/i.test(M1.n) ? 0.013 : 0.018, 0); if (w < 0) return; const pts = /^Pterygomaxillary/.test(M1.n) ? Math.max(after, w - 8) : /fossa/i.test(M1.n) ? Math.max(after, ev.findLast((e) => e.type === "part" && e.i === c)?.s || 0, w - 13) : w; ev.push({ s: pts, type: "via", m, side: s, i: c }); after = (/^Pterygomaxillary/.test(M1.n) ? pts : w) + 1; }); });
-  const kids = items.map((x, j) => j).filter((j) => { const x = items[j]; return x.k === k && x.g === own.n && !chain.includes(j) && (!x.s || !own.s || x.s === own.s); }), kind = (j) => (/gangli(on|a)$/.test(items[j].n) ? "ganglion" : /^Nervus intermedius/.test(items[j].n) ? "join" : "branch"), fin = LAST[own.n]; let into = [];
-  kids.forEach((j) => { if (/^(Roots of|Communicating)/.test(items[j].n)) return; const w = near(netOf(j).P, (q) => q.i === i, 0.007), t = kind(j); if (fin && fin.test(items[j].n)) return into.push(j); if (w < 0) return; if (!fin && t === "branch" && w > line.length - 9) return into.push(j); const o = ev.find((e) => e.type === t && Math.abs(e.s - w) < 3); if (o) o.kids.push(j); else ev.push({ s: Math.min(w, line.length - 4), type: t, i, kids: [j] }); });
-  if (ev.some((e) => e.kids && e.s >= line.length - 4)) ev.forEach((e) => { if (e.type === "via" && e.i === i && e.s > line.length - 7) e.s = Math.max(0, line.length - 7); }); // the opening first, then what is given off below it
-  const rank = { start: 0, part: 1, via: 2, join: 3, ganglion: 4, branch: 5 }; ev.sort((a, b) => a.s - b.s || rank[a.type] - rank[b.type]); ev.push({ s: line.length - 1, type: "end", i: line.at(-1).i, into }); return { line, ev, chain };
-}
 let fol = null; const trailMat = new THREE.MeshStandardMaterial({ color: "#00e5d0", emissive: "#079e90", roughness: 0.35 }), headMat = new THREE.MeshBasicMaterial({ color: "#eafffb" });
 const glow = (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "#9ffff2ee"); r.addColorStop(0.3, "#2de8d680"); r.addColorStop(1, "#00e5d000"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, depthWrite: false, transparent: true, blending: THREE.AdditiveBlending }); })();
 async function follow(i) {
-  if (jaw) await endJaw(false); if (fol) await endFollow(false); const it = items[i]; await withBranches(it); viaMarks = null; drawMarks([]); let c; try { c = courseOf(i); } catch (e) { console.error(e); } if (!c) return toast("This one is too short to follow"); const on = new Set(c.line.map((p) => p.i)); await apply((x, j) => (on.has(j) ? VIS : st[j]), true);
+  if (jaw) await endJaw(false); if (fol) await endFollow(false); const it = items[i]; await withBranches(it); viaMarks = null; drawMarks([]); let c; try { await getCourses(); c = courseOf(i); } catch { return toast("The course did not load. Check your connection and try again."); } if (!c) return toast("This one is too short to follow"); const on = new Set(c.line.map((p) => p.i)); await apply((x, j) => (on.has(j) ? VIS : st[j]), true);
   const o = new THREE.Group(), tube = sleeve(c.line, trailMat), head = new THREE.Mesh(dotG, headMat), halo = new THREE.Sprite(glow); tube.renderOrder = 4; head.renderOrder = 5; halo.renderOrder = 6; o.add(tube, head, halo); scene.add(o);
   setGlass(true); fol = { ...c, i, o, tube, head, halo, rings: [], s: 0, e: 0, wait: 0, goal: null, play: !calm.matches, at: performance.now(), free: false }; document.body.classList.add("mode"); $("#fol").hidden = false; $("#fslide").max = c.line.length - 1; $("#fdots").replaceChildren(...c.ev.map((e) => { const d = el("i"); d.style.left = `${(e.s / (c.line.length - 1)) * 100}%`; d.dataset.t = e.type; return d; })); mayPush(); folAt(0);
   const p = new THREE.Vector3(...c.line[0].p), v = folDir().clone().multiplyScalar(folFar()); fly = { t: calm.matches ? 1 : 0, p0: cam.position.clone(), t0: ctl.target.clone(), p1: p.clone().add(v), t1: p }; dirty = true;
@@ -716,7 +765,7 @@ function trips() {
 }
 document.querySelectorAll("[data-trip]").forEach((b) => { b.onclick = () => { tripK = b.dataset.trip; trips(); $("#trips .body").scrollTop = 0; }; });
 const endModes = async () => { if (jaw) await endJaw(false); if (fol) await endFollow(false); };
-const tile = (label, name, art, fn) => { const b = el("button"); b.innerHTML = ICONS[art] ? `<img src="${ICONS[art]}" alt="" width="52" height="52"><span>${label}</span>` : `<svg viewBox="0 0 52 52" width="52" height="52" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 40c10 0 8-14 18-14s8-14 18-14"/><circle cx="44" cy="12" r="4"/></svg><span>${label}</span>`; b.dataset.act = art; b.setAttribute("aria-label", name); b.onclick = fn; openBtn.after(b); };
+const tile = (label, name, art, fn) => { const b = el("button"); b.append(pic(art), el("span", { textContent: label })); b.dataset.act = art; b.setAttribute("aria-label", name); b.onclick = fn; openBtn.after(b); };
 tile("Follow", "Follow a nerve or a vessel along its course", "follow", () => { trips(); sheet("trips"); }); tile("Jaw", "Jaw movement and its muscles", "jaw", () => startJaw());
 
 /* ---------- draw on the view, for teaching and filming ---------- */
@@ -746,44 +795,65 @@ $("#inkclear").onclick = () => { past.push(strokes); strokes = []; inkSoon(); in
 addEventListener("resize", () => { if (ink) inkSoon(); });
 addEventListener("keydown", (e) => { if (!ink) return; if (e.key === "Escape") setInk(false); else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); inkUndo(); } });
 
+/* ---------- the fine parts of the model: they come once the skull is in the hand, one layer after the other, and only where the device can hold them ---------- */
+let fining = false; const refused = new Set(), quiet = () => !dirty && !fingers && !fly && !jaw && !fol && !intro && performance.now() - moved > 250;
+async function finer(k = null) {
+  if (fining || (!k && (!fineOK() || !quiet()))) return; k ??= Object.keys(L).find((x) => meta.layers[x].n0 && !L[x].sets[1] && !refused.has(x) && layerState(x) !== HIDE); if (!k) return; fining = true;
+  try { const g = await fetchGeo(k, true); while (!quiet()) await new Promise((r) => setTimeout(r, 120)); put(k, g); if (JAWK.includes(k)) carried = null;
+    if (k === "bones" || k === "organs" || k === "senses") { for (const x in patchCache) { patchCache[x].dispose(); delete patchCache[x]; } shown.forEach((s) => { if (s.o.children.length) { s.o.children.forEach((x) => { if (x.userData.tube) x.geometry.dispose(); }); s.o.clear(); s.rings.length = 0; } }); dress(); }
+    if (sel >= 0) pickOut(items[sel], 0); dirty = true; } catch { refused.add(k); } fining = false;
+}
+
 /* ---------- entry screen: one half of the head is bare bone, the other fills in from the top with muscles, vessels and nerves ---------- */
 const OVER = ["muscles", "senses", "arteries", "veins", "nerves"], sweep = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.8), calm = matchMedia("(prefers-reduced-motion: reduce)"); let intro = 1, sweepAt = 0, turn = 0, touched = 0; renderer.localClippingEnabled = true;
 const bare = (it) => it.k === "teeth" || (it.k === "bones" && (/Bones of cranium|Hyoid|skull|ertebra|Atlas|Axis/i.test(it.g + it.n) || it.n === "Mandible")), dressed = (it) => OVER.includes(it.k) && it.s === "R" && !/^(Platysma|Trapezius|Deltoid|Pectoral)/i.test(it.n) && !/Subclavian|Brachio|Aort/i.test(it.n);
-const clipOver = (on) => OVER.forEach((k) => { if (L[k]) { L[k].solid.material.clippingPlanes = on ? [sweep] : null; } });
+const clipOver = (on) => OVER.forEach((k) => { if (L[k]) { matOf(k).clippingPlanes = on ? [sweep] : null; } });
 async function home() {
   if (ink) setInk(false); await endModes(); if (quiz) await endQuiz(); sheet(null); closeMarks(); select(-1); setCut(null); setColors(false); lmAll = false; chapter = null; $("#chip").hidden = true; intro = 1; sweepAt = 0; turn = 0; touched = 0; sweep.constant = -1.8; document.body.classList.add("home"); $("#home").classList.remove("out"); $("#home").hidden = false;
   const r = db.get("last", "") || db.get("recent", [])[0], b = $("#resume"); b.hidden = !r; if (r) { b.textContent = "Continue with " + keyName(r); b.onclick = () => enter(() => openKey(r)); }
-  await apply((it) => (bare(it) ? VIS : HIDE)); look(new THREE.Box3(new THREE.Vector3(-0.075, 1.475, -0.05), new THREE.Vector3(0.075, 1.72, 0.12)), [-0.4, 0.04, 1], wide() ? 0.98 : 1.02); $("#home").classList.add("ready"); $("#entert").textContent = "Explore the model"; ["#enter", "#hbook", "#hquiz", "#htrip", "#hjaw"].forEach((q) => ($(q).disabled = false));
-  if (navigator.connection && navigator.connection.saveData) return; try { for (const k of OVER) { if (!L[k]) await load(k); if (!intro) return; } } catch { return; } clipOver(true); if (calm.matches) sweep.constant = -1.3; await apply((it) => (bare(it) || dressed(it) ? VIS : HIDE), true); if (intro) sweepAt = performance.now() + 250;
+  await apply((it) => (bare(it) ? VIS : HIDE)); look(new THREE.Box3(new THREE.Vector3(-0.075, 1.475, -0.05), new THREE.Vector3(0.075, 1.72, 0.12)), [-0.4, 0.04, 1], wide() ? 0.98 : 1.02); $("#home").classList.add("ready"); $("#entert").textContent = "Explore the model"; if (!pics.done) { pics.done = 1; showPics(); } ["#enter", "#hbook", "#hquiz", "#htrip", "#hjaw"].forEach((q) => ($(q).disabled = false));
+  if (navigator.connection && navigator.connection.saveData) return; const plain = calm.matches || tier() > 1; try { for (const k of OVER) { if (!L[k]) await load(k); if (!intro) return; } } catch { return; } if (!plain) clipOver(true); await apply((it) => (bare(it) || dressed(it) ? VIS : HIDE), true); if (intro && !plain) sweepAt = performance.now() + 250;
 }
 async function enter(then) { if (!intro || !$("#home").classList.contains("ready")) return; intro = 0; clipOver(false); document.body.classList.remove("home"); const h = $("#home"); h.classList.add("out"); setTimeout(() => { if (!intro) h.hidden = true; }, 360); await (then ? then() : reset()); if (!then && !db.get("tips", 0)) sheet("tips"); undo = []; sync(); }
-function introFrame(now) { // a slow turn from side to side; it rests while a finger holds the model
-  if (sweepAt) { const t = calm.matches ? 1 : Math.min(1, Math.max(0, (now - sweepAt) / 2600)); sweep.constant = -(1.75 - 0.4 * (t * t * (3 - 2 * t))); if (t === 1) sweepAt = 0; dirty = true; }
-  if (fly || calm.matches || fingers) { if (fingers) touched = now; return; } if (now - touched < 2500) return; const a = Math.sin((turn += 0.0042)) * 0.6 - 0.36, d = cam.position.clone().sub(ctl.target), r = Math.hypot(d.x, d.z), c = Math.atan2(d.x, d.z), b = c + (a - c) * 0.03; cam.position.set(ctl.target.x + Math.sin(b) * r, cam.position.y, ctl.target.z + Math.cos(b) * r); dirty = true;
+function introFrame(now) { // a slow turn from side to side; it rests while a finger holds the model, and on a weak device it stands still
+  if (sweepAt) { const t = Math.min(1, Math.max(0, (now - sweepAt) / 2600)); sweep.constant = -(1.75 - 0.4 * (t * t * (3 - 2 * t))); if (t === 1) sweepAt = 0; dirty = true; }
+  if (fly || calm.matches || fingers) { if (fingers) touched = now; return; } if (now - touched < 2500 || tier() > 2) return; const a = Math.sin((turn += 0.0042 * beat)) * 0.6 - 0.36, d = cam.position.clone().sub(ctl.target), r = Math.hypot(d.x, d.z), c = Math.atan2(d.x, d.z), b = c + (a - c) * (1 - 0.97 ** beat); cam.position.set(ctl.target.x + Math.sin(b) * r, cam.position.y, ctl.target.z + Math.cos(b) * r); dirty = true;
 }
 $("#homebtn").onclick = home; $("#htrip").onclick = () => enter(async () => { await reset(); trips(); sheet("trips"); }); $("#hjaw").onclick = () => enter(() => startJaw()); $("#enter").onclick = () => enter(); $("#hbook").onclick = () => enter(async () => { await reset(); sheet("book"); }); $("#hquiz").onclick = () => enter(async () => { await reset(); quizMenu(); sheet("quiz"); });
 
 /* ---------- loop ---------- */
 function size() { const w = canvas.clientWidth, h = canvas.clientHeight; renderer.setPixelRatio(ratio(w, h)); thread.value = Math.max(2, renderer.getPixelRatio() * 1.5); renderer.setSize(w, h, false); cam.aspect = w / h; cam.setViewOffset(w, h, offX, off, w, h); cam.updateProjectionMatrix(); dirty = true; }
-new ResizeObserver(size).observe(canvas);
+new ResizeObserver(() => { size(); if (L.bones) { dirty = false; paintScene(); } }).observe(canvas); // drawn at once, because a new size empties the picture
 // Keep the model centred in the part of the screen that no panel covers
 let off = 0, offX = 0;
 const beside = matchMedia("(min-width: 900px) and (min-height: 560px), (min-width: 640px) and (max-height: 559px)"), wide = () => beside.matches, openPanel = () => [...document.querySelectorAll(".panel")].find((e) => e.offsetHeight);
-function covered() { if (intro) return wide() ? 0 : $("#hpane").offsetHeight - 30; const p = openPanel(); return wide() ? 110 : p ? canvas.clientHeight - p.getBoundingClientRect().top : 150; }
-function coveredX() { if (!wide()) return 0; if (intro) return $("#hpane").getBoundingClientRect().right * 0.96; const p = openPanel(); return p ? p.getBoundingClientRect().right : canvas.clientHeight >= 560 ? 96 : 0; }
-function shift() { const w = canvas.clientWidth, h = canvas.clientHeight, y = covered() / 2, x = -coveredX() / 2; if (Math.abs(y - off) < 0.5 && Math.abs(x - offX) < 0.5) return; off += (y - off) * 0.25; offX += (x - offX) * 0.25; cam.setViewOffset(w, h, offX, off, w, h); dirty = true; }
+// measured only when a panel has changed: asking the page for sizes in every picture is slow
+let room2 = null; { const seen = new ResizeObserver(() => { room2 = null; }); document.querySelectorAll(".panel, #hpane, canvas").forEach((e) => seen.observe(e)); }
+const free = () => (room2 && room2.intro === intro ? room2 : (room2 = { intro, y: covered(), x: coveredX(), w: canvas.clientWidth, h: canvas.clientHeight }));
+function covered() { if (intro) return wide() ? 0 : $("#hpane").offsetHeight - 30; const p = openPanel(); return wide() ? 110 : p ? canvas.clientHeight - p.offsetTop : 150; }
+function coveredX() { if (!wide()) return 0; if (intro) return $("#hpane").getBoundingClientRect().right * 0.96; const p = openPanel(); return p ? p.offsetLeft + p.offsetWidth : canvas.clientHeight >= 560 ? 96 : 0; }
+let beat = 1; // how many sixtieths of a second the last picture took: movements last as long on a slow device as on a quick one
+function shift() { const m = free(), w = m.w, h = m.h, y = m.y / 2, x = -m.x / 2; if (Math.abs(y - off) < 0.5 && Math.abs(x - offX) < 0.5) return; const ease2 = 1 - 0.75 ** beat; off += (y - off) * ease2; offX += (x - offX) * ease2; cam.setViewOffset(w, h, offX, off, w, h); dirty = true; }
 function placeTag() { if (mark < 0) return; const s = shown.find((q) => q.i === mark && q.s === markSide); if (!s) return; const near = (a, b) => (cam.position.distanceTo(b) < cam.position.distanceTo(a) ? b : a), one = MARKS[mark].p.length === 1, p = (one ? s.pts.reduce(near) : s.pts[s.pts.length >> 1]).clone(); p.project(cam); if (!one) p.y = Math.min(0.72, Math.max(...s.o.children.flatMap((x) => { const a = x.geometry.attributes.position, r = []; for (let k = 0; k < a.count; k += 21) r.push(new THREE.Vector3().fromBufferAttribute(a, k).project(cam).y); return r; }))); const w = canvas.clientWidth, h = canvas.clientHeight, t = $("#tag"), tw = t.offsetWidth; t.style.transform = `translate(${Math.min(w - tw - 8, Math.max(8, ((p.x + 1) / 2) * w - tw / 2))}px, ${((1 - p.y) / 2) * h - 58}px)`; }
 function frame() {
-  requestAnimationFrame(frame); if (ink) { if (dirty) { dirty = false; if (shown.length) { scaleMarks(); placeTag(); } paintScene(); } else rest(); return; } if (intro) introFrame(performance.now()); if (jaw) jawFrame(performance.now()); if (fol) folFrame(performance.now()); shift(); // while drawing, the view stands still
-  if (fly) { fly.t = Math.min(1, fly.t + 1 / 28); const e = 1 - (1 - fly.t) ** 3; ctl.target.lerpVectors(fly.t0, fly.t1, e); const a = fly.p0.clone().sub(fly.t0), b = fly.p1.clone().sub(fly.t1), v = a.clone().normalize().lerp(b.clone().normalize(), e); if (v.lengthSq() < 1e-4) v.set(0, 0, 1); cam.position.copy(ctl.target).addScaledVector(v.normalize(), a.length() + (b.length() - a.length()) * e); if (fly.t === 1) fly = null; dirty = true; }
-  ctl.update(); if (dirty) { if (settling) settling = false; else { stale = true; moved = performance.now(); } } else if (stale && performance.now() - moved > 130) { settle(); seeVias(); } if (dirty) { dirty = false; document.body.classList.toggle("has-marks", !!(bone || lmAll)); if (shown.length) { scaleMarks(); placeTag(); } if (vias.length) placeVias(); paintScene(); } else if (performance.now() - moved > 110) rest();
+  requestAnimationFrame(frame); if (speed.resize) { speed.resize = false; size(); } const clock = performance.now(); beat = Math.min(9, Math.max(0.25, (clock - lastBeat) / 16.7)); lastBeat = clock; ctl.dampingFactor = 1 - 0.88 ** beat; if (!dirty) speed.run = false;
+  if (ink) { if (dirty) { dirty = false; if (shown.length) { scaleMarks(); placeTag(); } paintScene(); } else rest(); return; } if (intro) introFrame(performance.now()); if (jaw) jawFrame(performance.now()); if (fol) folFrame(performance.now()); shift(); // while drawing, the view stands still
+  if (fly) { fly.t = Math.min(1, fly.t + Math.min(3, beat) / 28); const e = 1 - (1 - fly.t) ** 3; ctl.target.lerpVectors(fly.t0, fly.t1, e); const a = fly.p0.clone().sub(fly.t0), b = fly.p1.clone().sub(fly.t1), v = a.clone().normalize().lerp(b.clone().normalize(), e); if (v.lengthSq() < 1e-4) v.set(0, 0, 1); cam.position.copy(ctl.target).addScaledVector(v.normalize(), a.length() + (b.length() - a.length()) * e); if (fly.t === 1) fly = null; dirty = true; }
+  ctl.update(); if (dirty) { if (settling) settling = false; else { stale = true; moved = performance.now(); } } else if (stale && performance.now() - moved > 130) { settle(); seeVias(); } if (dirty) { dirty = false; document.body.classList.toggle("has-marks", !!(bone || lmAll)); if (shown.length) { scaleMarks(); placeTag(); } if (vias.length) placeVias(); paintScene(); } else if (performance.now() - moved > 110) { rest(); if (performance.now() - moved > 900) { finer(); if (!intro && idleJobs.length && performance.now() - warmAt > 350) { warmAt = performance.now(); idleWarm(); } } }
 }
+let lastBeat = performance.now();
+// a tap needs its own shaders too: made ready while the start screen is up, one after the other; the ones for a cut and for faded parts follow when nothing moves
+const tapJobs = [() => warm(M.sel, "sel", true), () => warm(M.xray, "xray", true), ...(LEVELS[tier()].quick ? [() => warm(M.sel, "sel", false), () => warm(M.xray, "xray", false)] : [])];
+idleJobs.push(...[true, ...(LEVELS[tier()].quick ? [false] : [])].flatMap((s) => [() => warm(M.ghost, "ghost", s), () => warm(veil, "veil", s)]), () => warm(M.sel, "sel", false, true));
+const tapWarm = () => { const j = tapJobs.shift(); if (j) j().finally(() => setTimeout(tapWarm, 60)); };
+function moveWant(w) { if (w) { speed.want = w; speed.n = speed.good = 0; keepSpeed(); speed.resize = true; lean(); if (LEVELS[tier()].quick) for (const k in L) warmLite(k); dirty = true; } document.querySelectorAll("[data-move]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.move === speed.want)); }
+document.querySelectorAll("[data-move]").forEach((b) => { b.onclick = () => moveWant(b.dataset.move); }); moveWant();
 (async () => {
   try {
-    meta = JSON.parse(HN.text(await bin("meta"))); items = meta.items; st = new Uint8Array(items.length).fill(HIDE);
-    size(); cam.position.set(-0.5, 1.6, 1.1); ctl.target.copy(HEAD.getCenter(new THREE.Vector3())); frame();
-    await Promise.all(START.map(load)); HN.ready();
-    if (location.hash.length > 1) { $("#home").classList.add("ready"); intro = 0; document.body.classList.remove("home"); $("#home").hidden = true; await reset(); await openHash(); $("#home").classList.remove("ready"); undo = []; sync(); } else await home();
+    const passes = Promise.all([studio.warmAll(), bin("env").then(readEnv)]); START.forEach(warmLayer); meta = JSON.parse(HN.text(await bin("meta"))); items = meta.items; st = new Uint8Array(items.length).fill(HIDE); items.forEach((it, i) => { (of[it.k] ??= []).push(i); }); for (const k in of) of[k].reduce((o, i) => { const it = items[i]; it.all = it.c; it.c = it.m ?? it.c; it.i = o; return o + it.c; }, 0); // the light triangles first (put)
+    lean(); size(); cam.position.set(-0.5, 1.6, 1.1); ctl.target.copy(HEAD.getCenter(new THREE.Vector3()));
+    await Promise.all([passes, ...START.map(load)]); HN.ready(); lastBeat = performance.now(); frame(); setTimeout(tapWarm, 200); visits(tier);
+    if (location.hash.length > 1) { $("#home").classList.add("ready"); intro = 0; document.body.classList.remove("home"); $("#home").hidden = true; pics.done = 1; showPics(); await reset(); await openHash(); $("#home").classList.remove("ready"); undo = []; sync(); } else await home();
   } catch (e) { HN.fail(e); }
 })();
-window.__atlas = { studio, renderer, slow: () => slow, redraw: () => (dirty = true), openSkull, follow, courseOf, startJaw, endJaw, setJaw, jawReady, jaw: () => jaw, fol: () => fol, folAt, folStep, jawAt, canFollow, find: (k, n) => items.findIndex((x) => x.k === k && x.n === n && x.s !== "L"), cap: () => cap, thumb: (n, q = 0.86, type = "image/webp") => { const r = renderer.getPixelRatio(); renderer.setPixelRatio(1); renderer.setSize(n, n, false); cam.aspect = 1; cam.clearViewOffset(); cam.updateProjectionMatrix(); paintScene(); while (studio.count() < studio.TOTAL) rest(); const u = canvas.toDataURL(type, q); renderer.setPixelRatio(r); size(); return u; }, home, enter, intro: () => intro, vias: () => vias, openVia, viaOf, openPage, pageHas, pv: () => pv, lastPage: LASTPAGE, settle, dots: () => dotSet, strokes: () => strokes,  quiz: () => quiz, startQuiz, setQuiz: (t, w) => { qTopic = t; qWay = w; }, pool, stepMark, openKey, quizTap, nextQ,  pickMark, cam, hidden: HIDE, withBranches, family, scene,  lookBox: (b, d, p) => look(new THREE.Box3(V3(b[0]), V3(b[1])), d, p), sees: (p) => { const v = p.clone().project(cam), r = canvas.getBoundingClientRect(), [w, q] = hit(((v.x + 1) / 2) * r.width + r.left, ((1 - v.y) / 2) * r.height + r.top, VIS); return w < 0 || q > cam.position.distanceTo(p) - 0.004; }, marks: MARKS, openBone, openMark, selectMark, lookMark, shown: () => shown, items: () => items, st: () => st, select, open: (i) => open(CH[i]), foramen: (i) => foramen(FORAMINA[i]), chapters: CH, foramina: FORAMINA, isMain, pageOf, pick, layers: () => Object.keys(L), show: async (fn, b, dir, pad) => { await apply(fn); look(new THREE.Box3(new THREE.Vector3(...b[0]), new THREE.Vector3(...b[1])), dir, pad); }, still: () => !fly, eye: () => cam.position.toArray(), verts: (it) => { const l = L[it.k], o = []; if (l) for (let q = it.i; q < it.i + it.c; q++) { const v = l.idx[q] * 3; o.push(l.pos[v], l.pos[v + 1], l.pos[v + 2]); } return o; }, down: (x, z, dir) => { const o = [x, dir > 0 ? 1.3 : 1.9, z]; let best = null; items.forEach((it, i) => { if (st[i] !== VIS) return; const l = L[it.k]; for (let q = it.i; q < it.i + it.c; q += 3) { const t = [0, 1, 2].map((e) => new THREE.Vector3().fromArray(l.pos, l.idx[q + e] * 3)), h = new THREE.Ray(new THREE.Vector3(...o), new THREE.Vector3(0, dir, 0)).intersectTriangle(...t, false, new THREE.Vector3()); if (h && (!best || dir * h.y < dir * best.y)) best = h; } }); return best && best.toArray(); }, snap: () => { paintScene(); return canvas; }, at: (x, y) => { const [i, d] = hit(x, y, VIS); return i < 0 ? null : [items[i].n, ...ray.ray.origin.clone().addScaledVector(ray.ray.direction, d).toArray().map((v) => +v.toFixed(4))]; } };
+window.__atlas = { studio, renderer, speed, tier, wearAll, surface, paint: paintScene, upgrade: (k) => finer(k), redraw: () => (dirty = true), openSkull, follow, courseOf, getCourses, startJaw, endJaw, setJaw, jawReady, jaw: () => jaw, fol: () => fol, folAt, folStep, jawAt, canFollow, find: (k, n) => items.findIndex((x) => x.k === k && x.n === n && x.s !== "L"), cap: () => cap, thumb: (n, q = 0.86, type = "image/webp") => { const r = renderer.getPixelRatio(); renderer.setPixelRatio(1); renderer.setSize(n, n, false); cam.aspect = 1; cam.clearViewOffset(); cam.updateProjectionMatrix(); paintScene(); while (studio.count() < studio.TOTAL) rest(true); const u = canvas.toDataURL(type, q); renderer.setPixelRatio(r); size(); return u; }, home, enter, intro: () => intro, vias: () => vias, openVia, viaOf, openPage, pageHas, pv: () => pv, lastPage: LASTPAGE, settle, dots: () => dotSet, strokes: () => strokes,  quiz: () => quiz, startQuiz, setQuiz: (t, w) => { qTopic = t; qWay = w; }, pool, stepMark, openKey, quizTap, nextQ,  pickMark, cam, hidden: HIDE, withBranches, family, scene,  lookBox: (b, d, p) => look(new THREE.Box3(V3(b[0]), V3(b[1])), d, p), sees: (p) => { const v = p.clone().project(cam), r = canvas.getBoundingClientRect(), [w, q] = hit(((v.x + 1) / 2) * r.width + r.left, ((1 - v.y) / 2) * r.height + r.top, VIS); return w < 0 || q > cam.position.distanceTo(p) - 0.004; }, marks: MARKS, openBone, openMark, selectMark, lookMark, shown: () => shown, items: () => items, st: () => st, select, open: (i) => open(CH[i]), foramen: (i) => foramen(FORAMINA[i]), chapters: CH, foramina: FORAMINA, isMain, pageOf, pick, layers: () => Object.keys(L), show: async (fn, b, dir, pad) => { await apply(fn); look(new THREE.Box3(new THREE.Vector3(...b[0]), new THREE.Vector3(...b[1])), dir, pad); }, still: () => !fly, eye: () => cam.position.toArray(), verts: (it) => { const l = L[it.k], o = []; if (l) for (let q = it.i; q < it.i + it.c; q++) { const v = l.idx[q] * 3; o.push(l.pos[v], l.pos[v + 1], l.pos[v + 2]); } return o; }, down: (x, z, dir) => { const o = [x, dir > 0 ? 1.3 : 1.9, z]; let best = null; items.forEach((it, i) => { if (st[i] !== VIS) return; const l = L[it.k]; for (let q = it.i; q < it.i + it.c; q += 3) { const t = [0, 1, 2].map((e) => new THREE.Vector3().fromArray(l.pos, l.idx[q + e] * 3)), h = new THREE.Ray(new THREE.Vector3(...o), new THREE.Vector3(0, dir, 0)).intersectTriangle(...t, false, new THREE.Vector3()); if (h && (!best || dir * h.y < dir * best.y)) best = h; } }); return best && best.toArray(); }, snap: () => { paintScene(); return canvas; }, at: (x, y) => { const [i, d] = hit(x, y, VIS); return i < 0 ? null : [items[i].n, ...ray.ray.origin.clone().addScaledVector(ray.ray.direction, d).toArray().map((v) => +v.toFixed(4))]; } };
