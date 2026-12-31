@@ -1,6 +1,6 @@
 // Structures the student's book names but the open model lacks. Paths are drawn by us along the course the book gives,
 // on the model's own bones and vessels. Right side, millimetres, x negative = right; mirrored for the left.
-import { hits } from "./rays.mjs"; import { side, floor, land, g as bony, LINES } from "./inside.mjs";
+import { hits } from "./rays.mjs"; import { sinus } from "./sinus.mjs"; import { side, floor, land, g as bony, LINES } from "./inside.mjs";
 const BONE = { bones: /Temporal|Sphenoid|Occipital|Parietal|Frontal bone|Ethmoid|Zygom|^Maxilla|Palatine|Lacrimal|Nasal bone|Mandible/ };
 const ray = (o, d, sel) => hits(o, d, sel)[0];
 const need = (h, what) => { if (!h) throw new Error("no surface: " + what); return h[0]; };
@@ -176,7 +176,7 @@ const tg = (x, z) => 1565 - need(ray([x, 1565, z], [0, -1, 0], { organs: /^Tongu
 blob("organs", "Nasopharyngeal tonsil", "Waldeyer's ring", [0, 1564, 61], [7, 2.4, 5], { mid: 1, col: "#d3726f" });
 blob("organs", "Tubal tonsil", "Waldeyer's ring", [-9.5, 1573, 66.5], [1.6, 2.4, 2], { col: "#d3726f" });
 blob("organs", "Lingual tonsil", "Waldeyer's ring", [-5.5, tg(-5.5, 84), 84], [5, 1.4, 4], { col: "#d3726f" });
-blob("bones", "Maxillary sinus", "Maxilla", [-26.5, 1564.5, 110], [9, 8, 11], { col: "#a9cfd6" });
+list.push({ k: "bones", n: "Maxillary sinus", g: "Maxilla", tri: () => sinus(), col: "#a9cfd6" });
 blob("brain", "Diaphragma sellae", "Cranial dura", [0, 1601.8, 69], [8.5, 0.5, 6], { mid: 1, col: "#b9c3cf" });
 add("brain", "Falx cerebelli", "Cranial dura", [4, 0.4], [[[0, 1580, -17.5], [0, 1572, -14], [0, 1564, -8.5], [0, 1558, -3]]], { mid: 1, col: "#b9c3cf", flat: [0, 0.6, 1] });
 

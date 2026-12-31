@@ -8,14 +8,19 @@ const TUBER = /^(Maxilla|Palatine bone|Gingiva)/;
 export function room(p, k, n) { let [x, y, z] = p, hit = false;
   // the fold of gum that closes the row stands behind the third molars, not behind the second
   if (/^Gingiva/.test(n)) { if (z > 97 || x > -14) return null; const w = ramp(97, 88, z); return [x - 1.6 * w * ramp(1546, 1538, y), y, z - (7.5 * ramp(1546, 1536, y) + 5.5 * ramp(1540, 1548, y)) * w]; }
-  if (y > 1538 && y < 1572 && z < 101 && z > 76 && x < -10 && x > -40 && !(k === "bones" && !TUBER.test(n))) { const w = g(p, [-24.5, 1552, 95], [13, 15, 17]) * ramp(100.5, 96, z); if (w > 0) { z -= 6.2 * w; hit = true; } }
-  if (y > 1512 && y < 1542 && x < -24 && k !== "organs") { const w = g(p, [-35, 1527, 86], [10, 12, 13]); if (w > 0) { y -= 4.2 * w; hit = true; } }
-  if (k === "bones" && n === "Mandible") { const w = g(p, [-30.5, 1528, 84.5], [6, 9, 9]); if (w > 0) { x += 2.6 * w; hit = true; } } // the thin plate on the tongue side of the roots
+  if (y > 1538 && y < 1572 && z < 101 && z > 76 && x < -10 && x > -40 && !(k === "bones" && !TUBER.test(n))) { const w = g(p, [-24.5, 1552, 95], [13, 15, 17]) * ramp(100.5, 96, z); if (w > 0) { z -= 7.4 * w; hit = true; } }
+  if (y > 1512 && y < 1542 && x < -24 && k !== "organs") { const w = g(p, [-32, 1526, 88.5], [10, 13, 13]); if (w > 0) { y -= 6 * w; hit = true; } }
+  if (k === "bones" && n === "Mandible") { const w = g(p, [-28, 1529.5, 87], [7, 9, 9]); if (w > 0) { x += 4.6 * w; hit = true; } } // the thin plate on the tongue side of the roots
   return hit ? [x, y, z] : null; }
 // the gum comes down round the crown to its neck
 const gum = (p) => { if (!near(p) || p[1] < NECK) return p; const w = ramp(7.2, 5, Math.hypot(p[0] - C[0], p[2] - C[1])); return w ? [p[0], p[1] - w * (p[1] - NECK), p[2]] : p; };
+// and the upper gum goes up round the upper crown to its neck
+const UC = [-24.3, 95], UNECK = 1544.8, gumUp = (p) => { if (p[0] > -14 || p[1] > 1556) return p; const out = 3.4 * ramp(-24.5, -27, p[0]) * ramp(104, 97, p[2]) * ramp(1556, 1549, p[1]), w = p[1] < UNECK ? ramp(7.4, 5.4, Math.hypot(p[0] - UC[0], p[2] - UC[1])) : 0; return out || w ? [p[0] - out, p[1] + w * (UNECK - p[1]), p[2]] : p; };
+// which points belong to the upper gum: whole pieces, by their middle height
+function upper(T) { const id = new Map(), par = [], k = (v) => v.p.map((c) => Math.round(c * 1e5)).join(), of = (v) => { const q = k(v); let i = id.get(q); if (i === undefined) { i = par.push(par.length) - 1; id.set(q, i); } return i; }, f = (i) => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; }; for (const t of T) { const [a, b, c] = t.map(of); par[f(a)] = f(b); par[f(b)] = f(c); }
+  const S = new Map(); for (const t of T) for (const v of t) { const r = f(of(v)), s = S.get(r) || S.set(r, [0, 0]).get(r); s[0] += v.p[1]; s[1]++; } const R = new Map(); for (const t of T) for (const v of t) { const s = S.get(f(of(v))); R.set(v, s[0] / s[1] > 1.5385); } return R; }
 // the pocket round the lower crown: open upwards and towards the tongue
-const C = [-31.2, 87.1], HX = 4.6, HZ = 4.9, FLOOR = 1532.2, NECK = 1533.4, smax = (a, b, k) => { const h = Math.max(0, Math.min(1, 0.5 + (0.5 * (a - b)) / k)); return b + (a - b) * h + k * h * (1 - h); };
+const C = [-29.8, 91.4], HX = 5.3, HZ = 5.3, FLOOR = 1531.6, NECK = 1532.8, smax = (a, b, k) => { const h = Math.max(0, Math.min(1, 0.5 + (0.5 * (a - b)) / k)); return b + (a - b) * h + k * h * (1 - h); };
 const pocket = (p) => smax(smax(C[0] - HX + 0.95 * Math.max(0, p[1] - 1539) - p[0], FLOOR - p[1], 3.4), Math.hypot(p[2] - C[1], 1.5) - HZ, 3);
 const near = (p) => p[0] < -22 && p[0] > -40 && p[1] > 1528 && p[1] < 1552 && Math.abs(p[2] - C[1]) < 8;
 const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -26,8 +31,8 @@ const D = [-0.72, -0.69, 0];
 export function open(p) { if (!near(p) || pocket(p) >= 0) return p; let a = 0, b = 14; for (let i = 0; i < 26; i++) { const t = (a + b) / 2; if (pocket(p.map((v, e) => v + D[e] * t)) < 0) a = t; else b = t; } return p.map((v, e) => v + D[e] * b); }
 export function wisdom(parts, put) { let n = 0, m = 0; const mm = (v, s) => [v.p[0] * 1000 * s, v.p[1] * 1000, v.p[2] * 1000], back = (p, s) => [(p[0] * s) / 1000, p[1] / 1000, p[2] / 1000];
   for (const o of parts.values()) { if (/^(teeth|skin|brain|senses|areas|spaces)$/.test(o.it.k)) continue; const jaw = o.it.k === "bones" && o.it.n === "Mandible", soft = /^Gingiva/.test(o.it.n), box = o.tris.some((t) => { const p = t[0].p; return Math.abs(p[0]) > 0.009 && Math.abs(p[0]) < 0.05 && p[1] > 1.505 && p[1] < 1.58 && p[2] > 0.065 && p[2] < 0.11; }); if (!box) continue;
-    if (jaw || soft) o.tris = refineBoth(o.tris); const memo = new Map();
-    for (const t of o.tris) for (const v of t) { if (memo.has(v)) continue; memo.set(v, 1); const s = v.p[0] > 0 ? -1 : 1; let p = mm(v, s), q = room(p, o.it.k, o.it.n); if (q) { p = q; n++; } if (jaw || soft) { const w = jaw ? open(p) : gum(p); if (w !== p) { p = w; q = w; m++; } } if (q) v.p = back(p, s); } if (jaw) even(o.tris, 8); }
+    if (jaw || soft) o.tris = refineBoth(o.tris); const memo = new Map(), up = soft ? upper(o.tris) : null;
+    for (const t of o.tris) for (const v of t) { if (memo.has(v)) continue; memo.set(v, 1); const s = v.p[0] > 0 ? -1 : 1; let p = mm(v, s), q = room(p, o.it.k, o.it.n); if (q) { p = q; n++; } if (jaw || soft) { const w = jaw ? open(p) : up.get(v) ? gumUp(p) : gum(p); if (w !== p) { p = w; q = w; m++; } } if (q) v.p = back(p, s); } if (jaw) even(o.tris, 8); }
   const M = v8.deserialize(zlib.gunzipSync(fs.readFileSync(new URL("./base/molars.bin", import.meta.url))));
   for (const [key, name] of [["up", "Upper third molar"], ["low", "Lower third molar"]]) { const T = M[key]; if (!T) throw new Error("no " + key); const col = [...parts.values()].find((o) => o.it.n === name.replace("third", "second"))?.it.col || "#efe9da", N = normals(T); T.forEach((t, i) => { const r = t.map((p, e) => ({ p: p.map((c) => c / 1000), n: N[i][e].map((c) => Math.round(c * 127)) })); put({ n: name, la: "", g: "Posterior teeth", s: "R", k: "teeth", col }, r); put({ n: name, la: "", g: "Posterior teeth", s: "L", k: "teeth", col }, [r[0], r[2], r[1]].map((v) => ({ p: [-v.p[0], v.p[1], v.p[2]], n: [-v.n[0], v.n[1], v.n[2]] }))); }); }
   console.log("room for the third molars: points moved", n, "pocket", m); }
