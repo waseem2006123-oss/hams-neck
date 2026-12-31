@@ -5,4 +5,4 @@ const run = (...a) => { console.log("\n== " + a[0]); const r = spawnSync(process
 run("fix.mjs");
 // smooth.mjs must read the model as it was before smoothing (one layer borrows from another), so it gets its own copy
 for (const f of fs.readdirSync(data)) fs.copyFileSync(path.join(data, f), path.join(raw, f));
-run("smooth.mjs", raw); clean(); run("fibre.mjs"); run("jaw.mjs"); run("build.mjs", ...process.argv.slice(2));
+run("smooth.mjs", raw); clean(); run("cover.mjs"); run("fibre.mjs"); run("jaw.mjs"); run("build.mjs", ...process.argv.slice(2));

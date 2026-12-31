@@ -8,8 +8,8 @@ const shade = (name) => { let h = 7; for (const c of name) h = (h * 31 + c.charC
 const pale = (hex) => ((parseInt(hex.slice(1), 16) >> 8) & 255) > 150;
 const WARM = new THREE.Color("#dcae9f");
 export function colorOf(it, out) {
-  const own = it.k !== "attach" && it.k !== "brain" && it.k !== "arteries" && it.k !== "veins" && OWN.find(([r]) => r.test(it.n)), d = shade(it.n);
-  out.set(own ? own[1] : it.k === "muscles" && pale(it.col) ? "#d3cfb9" : TINT[it.k] || it.col); if (it.k === "brain" && /^#[b-f][0-9a-f][89a-c][0-9a-f][89a-c]/.test(it.col)) out.lerp(WARM, 0.6);
+  const own = it.k !== "attach" && it.k !== "brain" && it.k !== "arteries" && it.k !== "veins" && it.k !== "spaces" && it.k !== "areas" && !(it.z && it.k === "fascia") && OWN.find(([r]) => r.test(it.n)), d = shade(it.n);
+  out.set(own ? own[1] : it.k === "muscles" && pale(it.col) ? "#d3cfb9" : it.z && it.k === "fascia" ? it.col : TINT[it.k] || it.col); if (it.k === "brain" && /^#[b-f][0-9a-f][89a-c][0-9a-f][89a-c]/.test(it.col)) out.lerp(WARM, 0.6);
   if (it.k === "muscles") out.offsetHSL(d * 0.004, d * 0.03, d * 0.018); else if (it.k === "bones" || it.k === "joints" || it.k === "organs") out.multiplyScalar(1 + d * 0.05); return out;
 }
 // the block of noise is worked out beside the page (worker.js), because it is slow on an old phone
@@ -50,7 +50,7 @@ const dress = (m, k, code, fibre) => { const nz = { value: noise() }; m.onBefore
   m.customProgramCacheKey = () => k + code.length; return m; };
 export function material(k) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, envMapIntensity: { bones: 0.95, muscles: 1.35, teeth: 1.4 }[k] ?? 1.1 }), f = k === "muscles" || k === "fascia";
-  const code = f ? CODE.muscles.replace("PALE", k === "fascia" ? "0." : "1.") : k === "arteries" || k === "veins" ? CODE.tube : (CODE[k] || CODE.plain).replace("LOBE", "1."); return dress(m, k, code, f);
+  const code = f ? CODE.muscles.replace("PALE", k === "fascia" ? "0." : "1.") : k === "arteries" || k === "veins" ? CODE.tube : (CODE[k] || CODE.plain).replace("LOBE", "1."); if (k === "areas") Object.assign(m, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }); return dress(m, k, code, f); // they lie right on the skin
 }
 // what goes with the colour of a point: tendon in muscles, lobules in glands (0 to 255)
 export const extra = (it) => (it.k === "organs" ? (/Thyroid|arathyroid|tonsil/.test(it.n) ? 80 : /gland|pad of fat/.test(it.n) ? 255 : 0) : it.k === "senses" ? (/^Cornea|^Anterior (chamber|segment)/.test(it.n) ? 64 : /^Sclera|^Posterior segment/.test(it.n) ? 128 : 255) : 255);

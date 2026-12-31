@@ -3,7 +3,7 @@
 import fs from "fs"; import zlib from "zlib"; import { Q, octOf, pack, unpack } from "./codec.js"; import { MeshoptSimplifier as M } from "meshoptimizer";
 await M.ready;
 // how far (mm) the light surface may lie from the fine one, and how much its shading counts; layers that are small already have one part only
-const HOW = { bones: [0.25, 0.1], teeth: [0.2, 0.2], muscles: [0.4, 0.1], arteries: [0.25, 0.1], veins: [0.25, 0.1], nerves: [0.25, 0.1], organs: [0.4, 0.1], senses: [0.25, 0.1], brain: [0.7, 0.08], skin: [0.4, 0.1] };
+const HOW = { bones: [0.25, 0.1], teeth: [0.2, 0.2], muscles: [0.4, 0.1], arteries: [0.25, 0.1], veins: [0.25, 0.1], nerves: [0.25, 0.1], organs: [0.4, 0.1], senses: [0.25, 0.1], brain: [0.7, 0.08], skin: [0.4, 0.1], spaces: [0.4, 0.1], areas: [0.25, 0.1] };
 
 const PIT = 2; // how much the darkness of an opening counts, in mm
 

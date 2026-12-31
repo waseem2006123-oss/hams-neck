@@ -1,0 +1,21 @@
+// What lies behind the pharynx. In the open model the pharynx and the prevertebral muscles run into each other between C3 and C6, so nothing fits between them.
+// Here the two are measured and drawn apart by a few millimetres (WARP), and the layers between them get their places. Millimetres, symmetrical: x is taken as negative.
+import fs from "fs"; import { hits, hitsAll } from "./rays.mjs";
+const FILE = "./base/behind.json", XS = [-0.5, -3.5, -6.5, -9.5, -12.5, -15.5, -18.5, -21.5], Y0 = 1576, DY = 6, NY = 33;
+const WALL = { muscles: /constrictor|^Stylopharyngeus|^Palatopharyngeus/, organs: /^(Esophagus|Oropharynx|Nasopharynx|Laryngopharynx)/ }, SPINE = { muscles: /^Longus (capitis|colli)|^Rectus anterior/, bones: /^Occipital|^Vertebra|^Atlas|^Axis/, joints: /^Anterior longitudinal|disc C|disc T/ };
+let M; if (fs.existsSync(FILE)) M = JSON.parse(fs.readFileSync(FILE)); else { M = { P: [], Q: [] }; for (let j = 0; j < NY; j++) { const y = Y0 - j * DY; M.P.push(XS.map((x) => { const h = hits([Math.min(x, -3), y, 15], [0, 0, 1], WALL)[0]; return h ? +(15 + h[0]).toFixed(2) : null; })); M.Q.push(XS.map((x) => { const h = hitsAll([x, y, 100], [0, 0, -1], SPINE)[0]; return h ? +(100 - h[0]).toFixed(2) : null; })); } fs.writeFileSync(FILE, JSON.stringify(M)); }
+const fill = (r) => { const o = r.slice(); for (let i = 1; i < o.length; i++) if (o[i] === null) o[i] = o[i - 1]; for (let i = o.length - 2; i >= 0; i--) if (o[i] === null) o[i] = o[i + 1]; return o; }, blur = (G, n = 1) => { for (; n; n--) G = G.map((r, j) => r.map((v, i) => { const a = (G[j - 1] || r)[i], b = (G[j + 1] || r)[i], c = r[i - 1] ?? r[i + 1] ?? v, d = r[i + 1] ?? r[i - 1] ?? v; return v * 0.4 + (a + b) * 0.18 + (c + d) * 0.12; })); return G; };
+// the front of the spine without its crevices: no steeper than 1 mm in 1 mm sideways
+const P = blur(M.P.map(fill)), tent = M.Q.map(fill).map((r) => r.map((_, i) => Math.max(...r.map((v, k) => v - Math.abs(XS[i] - XS[k]) * 1)))), Q = blur(tent).map((r, j) => r.map((v, i) => Math.max(v, tent[j][i] - 0.2)));
+const GAP = 3, fade = XS.map((x) => Math.max(0, Math.min(1, (x + 21.5) / 6))), share = XS.map((x) => (x > -5 ? 1 : x > -8 ? 0.72 : x > -14 ? 0.52 : 0.25)); // how much of the missing room the pharynx gives; the bodies of the vertebrae cannot give any
+const D = P.map((r, j) => r.map((v, i) => Math.max(0, GAP - (v - Q[j][i])) * fade[i])), SF = blur(D.map((r) => r.map((v, i) => v * share[i])), 2), SM = D.map((r, j) => r.map((v, i) => Math.max(0, v - SF[j][i])));
+const read = (G) => (x, y) => { const a = Math.max(0, Math.min(NY - 1.001, (Y0 - y) / DY)), b = Math.max(0, Math.min(XS.length - 1.001, (-0.5 + Math.abs(x)) / 3)), j = Math.floor(a), i = Math.floor(b), u = a - j, w = b - i; return (G[j][i] * (1 - w) + G[j][i + 1] * w) * (1 - u) + (G[j + 1][i] * (1 - w) + G[j + 1][i + 1] * w) * u; };
+const p0 = read(P), q0 = read(Q), sf = read(SF), sm = read(SM);
+export const wallBack = (x, y) => p0(x, y) + sf(x, y), spineFront = (x, y) => q0(x, y) - sm(x, y); // after the two have been moved apart
+const c01 = (v) => Math.max(0, Math.min(1, v));
+// [layer, names, how far a point moves forward]
+export const WARP = [["muscles", /constrictor|^Palatopharyngeus|^Salpingopharyngeus|^Stylopharyngeus/], ["organs", /^(Esophagus|Oropharynx|Nasopharynx|Laryngopharynx|Palatopharyngeal arch)/], ["nerves", /^Pharyngeal (plexus|branch of vagus)/]].map(([k, re]) => [k, re, ([x, y, z]) => (Math.abs(x) > 21.5 ? 0 : sf(x, y) * c01((p0(x, y) + 13 - z) / 10))]);
+WARP.push(["muscles", /^Longus (capitis|colli)/, ([x, y, z]) => (Math.abs(x) > 21.5 ? 0 : -sm(x, y) * c01((z - q0(x, y) + 9) / 8))]);
+// the layers from front to back: retropharyngeal space | alar fascia | danger space | prevertebral fascia
+export const layers = (x, y) => { const w = wallBack(x, y) - 0.25, pre = Math.min(spineFront(x, y) + 0.3, w - 1.7), alar = pre + Math.max(0.8, Math.min(2.6, (w - pre) * 0.45)); return { f: Math.min(w, alar + 5.5), alar, pre }; };
+if (process.argv[1]?.endsWith("behind.mjs")) for (let y = 1572; y > 1385; y -= 8) console.log(y, [-0.5, -4, -8, -12, -16, -20].map((x) => `${p0(x, y).toFixed(1)}+${sf(x, y).toFixed(1)}|${q0(x, y).toFixed(1)}-${sm(x, y).toFixed(1)}`.padStart(20)).join(""));

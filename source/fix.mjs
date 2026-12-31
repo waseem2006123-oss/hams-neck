@@ -1,7 +1,7 @@
 import v8 from "v8";
 // node fix.mjs → takes the packed model in base/, names each nerve branch properly, adds extra.mjs, writes site/data
 import fs from "fs"; import zlib from "zlib";
-import { meta, layer, comps } from "./read.mjs"; import { list, FREE, INNER, OFF, ALSO, RELAY, CUT, TUCK } from "./extra.mjs"; import { out as free } from "./bone.mjs"; import { cut, stamp } from "./carve.mjs"; import { push, g as bony } from "./inside.mjs";
+import { meta, layer, comps, packed } from "./read.mjs"; import { list as first, FREE, INNER, OFF, ALSO, RELAY, CUT, TUCK } from "./extra.mjs"; import { list as beyond, ALSO2, OFF2, FREE2 } from "./beyond.mjs"; import { list as neckBook } from "./neck.mjs"; const list = [...first, ...neckBook, ...beyond]; Object.assign(ALSO, ALSO2); OFF.push(...OFF2); import { out as free } from "./bone.mjs"; import { cut, stamp } from "./carve.mjs"; import { push, g as bony } from "./inside.mjs"; import { INBOOK, use, make, sub, dot, cross, unit, tube, clip, thin, COL } from "./shapes.mjs"; import { WARP } from "./behind.mjs"; import { wisdom } from "./wisdom.mjs";
 const BASE = "./base/", OUT = "../site/data/";
 const { lo, span } = meta, q16 = (v, a) => Math.max(0, Math.min(65535, Math.round(((v - lo[a]) / span) * 65535)));
 
@@ -30,17 +30,17 @@ const SPLIT = {
   "veins|Maxillary veins": (c, p) => (p[2] > 91 ? ["Deep facial vein", "Facial vein"] : same),
 };
 // the open model has the two ends of these muscles the wrong way round: origin and insertion change places
-for (const m of ["Ascending part of trapezius muscle", "Anterior belly of digastric muscle", "Longus capitis muscle", "Obliquus inferior capitis muscle", "Obliquus superior capitis muscle", "Procerus muscle", "Rectus anterior capitis muscle", "Rectus lateralis capitis muscle", "Rectus posterior major capitis muscle", "Rectus posterior minor capitis muscle", "Scalenus anterior muscle", "Scalenus medius muscle", "Scalenus posterior muscle", "Thyrohyoid muscle"]) for (const [a, b, c] of [["origin", "insertion", "#3f7fd6"], ["insertion", "origin", "#d64545"]]) SPLIT[`attach|${m} (${a})`] = () => [`${m} (${b})`, `${m} (attachments)`, "", c];
-const GROUP = { "Vertebral artery": "Subclavian artery", "Anterior division of mandibular nerve": "Mandibular nerve", "Posterior division of mandibular nerve": "Mandibular nerve" };
+for (const m of ["Descending part of trapezius muscle", "Anterior belly of digastric muscle", "Longus capitis muscle", "Obliquus inferior capitis muscle", "Obliquus superior capitis muscle", "Procerus muscle", "Rectus anterior capitis muscle", "Rectus lateralis capitis muscle", "Rectus posterior major capitis muscle", "Rectus posterior minor capitis muscle", "Scalenus anterior muscle", "Scalenus medius muscle", "Scalenus posterior muscle", "Thyrohyoid muscle"]) for (const [a, b, c] of [["origin", "insertion", "#3f7fd6"], ["insertion", "origin", "#d64545"]]) SPLIT[`attach|${m} (${a})`] = () => [`${m} (${b})`, `${m} (attachments)`, "", c];
+const GROUP = { "External jugular vein": "Subclavian vein", "Vertebral vein": "Brachiocephalic vein", "Vertebral artery": "Subclavian artery", "Anterior division of mandibular nerve": "Mandibular nerve", "Posterior division of mandibular nerve": "Mandibular nerve" };
 
 // The model has the palatine tonsil lateral to the pterygoids; the book (p. 129) puts it between palatoglossus and palatopharyngeus
-const MOVE = { "organs|Palatine tonsil": [0.0115, -0.0165, -0.005] };
+const MOVE = { "organs|Palatine tonsil": [0.0115, -0.0165, -0.005], "lymph|Retropharyngeal nodes": [0, 0, -0.0062] }; // the nodes stood inside the wall of the pharynx: they lie behind it
 const parts = new Map(); // key → { item, tris: [[p,n]x3] }
 const put = (it, tri) => { const k = [it.k, it.n, it.s, it.g].join("|"); if (!parts.has(k)) parts.set(k, { it, tris: [] }); parts.get(k).tris.push(tri); };
-const edited = new Set([...list.map((x) => x.k), ...Object.keys(SPLIT).map((x) => x.split("|")[0])]);
+const edited = new Set(["teeth", "joints", ...list.map((x) => x.k), ...Object.keys(SPLIT).map((x) => x.split("|")[0])]);
 // the two sides of the open model spell some names differently
-const SAME = (n) => n.replace("(M2-segment)", "(M2)").replace("(M3 segment)", "(M3-segment)"); for (const it of meta.items) { it.n = SAME(it.n); it.g = SAME(it.g || ""); const x = it.b[0] + it.b[3]; if (it.s && Math.abs(x) > 0.0006) it.s = x > 0 ? "L" : "R"; }
-for (const k of edited) {
+const SAME = (n) => n.replace("Ascending part of trapezius", "Descending part of trapezius").replace("(M2-segment)", "(M2)").replace("(M3 segment)", "(M3-segment)"); for (const it of meta.items) { it.n = SAME(it.n); it.g = SAME(it.g || ""); const x = it.b[0] + it.b[3]; if (it.s && Math.abs(x) > 0.0006) it.s = x > 0 ? "L" : "R"; }
+for (const k of edited) { if (!meta.layers[k]) continue;
   const L = layer(k), W = zlib.gunzipSync(fs.readFileSync(BASE + k + ".bin")), nv = meta.layers[k].nv, nor = new Int8Array(nv * 3); let o = nv * 6;
   for (let a = 0; a < 3; a++) { let p = 0; for (let v = 0; v < nv; v++) { p = (p + W[o + v]) & 255; nor[v * 3 + a] = (p << 24) >> 24; } o += nv; }
   const vert = (i) => ({ p: [L.pos[i * 3], L.pos[i * 3 + 1], L.pos[i * 3 + 2]], n: [nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]] });
@@ -57,48 +57,12 @@ for (const k of edited) {
   }
 }
 for (const o of [...parts.values()]) if (o.it.k === "attach" && o.it.s && ![...parts.values()].some((q) => q.it.k === "attach" && q.it.n === o.it.n && q.it.s && q.it.s !== o.it.s)) for (const t of o.tris) put({ ...o.it, s: o.it.s === "R" ? "L" : "R" }, [t[0], t[2], t[1]].map((v) => ({ p: [-v.p[0], v.p[1], v.p[2]], n: [-v.n[0], v.n[1], v.n[2]] })));
+// ---------- the open model was taken off at y = 1385 mm with whole triangles: its lower end is cut straight ----------
+{ const low = 1385.6; let n = 0; for (const o of parts.values()) if (/^(muscles|organs|nerves|arteries|veins|fascia)$/.test(o.it.k) && o.tris.some((t) => t.some((v) => v.p[1] * 1000 < low - 0.4))) { n++; o.tris = clip(o.tris.map((t) => t.map((v) => ({ p: v.p.map((c) => c * 1000), n: unit(v.n) }))), (p) => p[1] - low).map((t) => t.map((v) => ({ p: v.p.map((c) => c / 1000), n: v.n.map((c) => Math.round(c * 127)) }))); } console.log("lower ends cut straight", n); }
+// ---------- parts of the open model that lie outside the book (pack2.mjs) ----------
+for (const m of v8.deserialize(zlib.gunzipSync(fs.readFileSync(BASE + "more.bin")))) { const it = { n: m.n, la: "", g: m.g, s: m.s, k: m.k, col: m.col, ...(INBOOK.has(m.n) ? {} : { z: 1 }) }, v = (i) => ({ p: [m.P[i * 3], m.P[i * 3 + 1], m.P[i * 3 + 2]], n: [m.N[i * 3], m.N[i * 3 + 1], m.N[i * 3 + 2]] }); for (let q = 0; q < m.I.length; q += 3) put(it, [v(m.I[q]), v(m.I[q + 1]), v(m.I[q + 2])]); }
 // ---------- new shapes ----------
-const sub = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], unit = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
-function smooth(P, step = 2.6) { // centripetal Catmull-Rom through the points
-  const out = [P[0]], at = (i) => P[i] || (i < 0 ? P[0].map((v, e) => 2 * v - P[1][e]) : P[P.length - 1].map((v, e) => 2 * v - P[P.length - 2][e]));
-  for (let i = 0; i < P.length - 1; i++) { const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)], g = (u, v) => Math.max(1e-3, Math.hypot(...sub(u, v)) ** 0.5), t1 = g(a, b), t2 = t1 + g(b, c), t3 = t2 + g(c, d), n = Math.max(1, Math.ceil(Math.hypot(...sub(c, b)) / step));
-    for (let j = 1; j <= n; j++) { const t = t1 + ((t2 - t1) * j) / n, mix = (p, q, x, y) => p.map((v, e) => (v * (y - t) + q[e] * (t - x)) / (y - x)), A1 = mix(a, b, 0, t1), A2 = mix(b, c, t1, t2), A3 = mix(c, d, t2, t3), B1 = mix(A1, A2, 0, t2), B2 = mix(A2, A3, t1, t3); out.push(mix(B1, B2, t1, t2)); } }
-  return out; }
-// a radius for every given point, in between by the place along the line
-const along = (P, R, c) => { let b = 1e9, w = R[0]; for (let i = 0; i < P.length - 1; i++) { const d = sub(P[i + 1], P[i]), t = Math.max(0, Math.min(1, dot(sub(c, P[i]), d) / (dot(d, d) || 1))), m = Math.hypot(...sub(c, P[i].map((v, e) => v + d[e] * t))); if (m < b) { b = m; w = R[i] + (R[i + 1] - R[i]) * t; } } return w; };
-function tube(P, r, taper, flat, sides, rad) { const C = smooth(P), [rw, rt] = Array.isArray(r) ? r : [r, r], tris = []; let ref = flat || null, rings = [];
-  C.forEach((c, i) => { const T = unit(sub(C[Math.min(C.length - 1, i + 1)], C[Math.max(0, i - 1)])); if (!ref) ref = Math.abs(T[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0]; const u0 = sub(ref, T.map((v) => v * dot(ref, T))), U = unit(u0), Vv = cross(T, U); ref = U;
-    const f = i / (C.length - 1), k = Array.isArray(r) ? 0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, 0.15 + f * 0.7)) : rad ? along(P, rad, c) / rt : taper ? 1 - 0.45 * f : 1;
-    rings.push([...Array(sides)].map((_, j) => { const a = (j / sides) * 2 * Math.PI, x = Math.cos(a), y = Math.sin(a), n = unit(U.map((v, e) => (v * x) / rw + (Vv[e] * y) / rt)); return { p: c.map((v, e) => v + U[e] * x * rw * k + Vv[e] * y * rt * k), n }; })); });
-  for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < sides; j++) { const a = rings[i][j], b = rings[i][(j + 1) % sides], c = rings[i + 1][(j + 1) % sides], d = rings[i + 1][j]; tris.push([a, b, c], [a, c, d]); }
-  [[rings[0], C[0], -1], [rings.at(-1), C.at(-1), 1]].forEach(([R, c, s], e) => { const T = unit(e ? sub(C.at(-1), C.at(-2)) : sub(C[0], C[1])), m = { p: c, n: T }; for (let j = 0; j < sides; j++) { const a = { p: R[j].p, n: T }, b = { p: R[(j + 1) % sides].p, n: T }; tris.push(s > 0 ? [m, a, b] : [m, b, a]); } });
-  return tris; }
-function ball([c, r], [N, H] = [14, 9]) { const tris = [], at = (i, j) => { const a = (i / N) * 2 * Math.PI, b = (j / H) * Math.PI, d = [Math.sin(b) * Math.cos(a), Math.cos(b), Math.sin(b) * Math.sin(a)]; return { p: d.map((v, e) => c[e] + v * r[e]), n: unit(d.map((v, e) => v / r[e])) }; };
-  for (let i = 0; i < N; i++) for (let j = 0; j < H; j++) { const a = at(i, j), b = at(i + 1, j), e = at(i + 1, j + 1), d = at(i, j + 1); if (j) tris.push([a, b, e]); if (j < H - 1) tris.push([a, e, d]); } return tris; }
-// a sheet through a grid of points (rows), t mm thick, made finer n times each way
-const fine = (P, n) => { const out = [], at = (i) => P[i] || (i < 0 ? P[0].map((v, e) => 2 * v - P[1][e]) : P[P.length - 1].map((v, e) => 2 * v - P[P.length - 2][e])); for (let i = 0; i < P.length - 1; i++) for (let j = 0; j < n; j++) { const u = j / n, [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)]; out.push(b.map((v, e) => 0.5 * (2 * v + (c[e] - a[e]) * u + (2 * a[e] - 5 * v + 4 * c[e] - d[e]) * u * u + (3 * v - a[e] - 3 * c[e] + d[e]) * u * u * u))); } out.push(P[P.length - 1]); return out; };
-const turn = (M) => M[0].map((_, j) => M.map((r) => r[j]));
-function sheet(rows, t, n = 3) { const G = turn(turn(rows.map((r) => fine(r, n))).map((c) => fine(c, n))), R = G.length, C = G[0].length, tris = [];
-  const nor = G.map((r, i) => r.map((_, j) => unit(cross(sub(G[Math.min(R - 1, i + 1)][j], G[Math.max(0, i - 1)][j]), sub(r[Math.min(C - 1, j + 1)], r[Math.max(0, j - 1)]))))), face = (s) => G.map((r, i) => r.map((p, j) => ({ p: p.map((v, e) => v + (nor[i][j][e] * s * t) / 2), n: nor[i][j].map((v) => v * s) }))), U = face(1), D = face(-1);
-  for (let i = 0; i < R - 1; i++) for (let j = 0; j < C - 1; j++) for (const [M, s] of [[U, 1], [D, 0]]) { const a = M[i][j], b = M[i][j + 1], c = M[i + 1][j + 1], d = M[i + 1][j]; tris.push(s ? [a, c, b] : [a, b, c], s ? [a, d, c] : [a, c, d]); }
-  const rim = [...G[0].map((_, j) => [0, j]), ...G.slice(1).map((_, i) => [i + 1, C - 1]), ...G[0].slice(1).map((_, j) => [R - 1, C - 2 - j]), ...G.slice(1).map((_, i) => [R - 2 - i, 0])];
-  for (let q = 0; q < rim.length - 1; q++) { const [a, b] = [rim[q], rim[q + 1]], P = [U[a[0]][a[1]], U[b[0]][b[1]], D[b[0]][b[1]], D[a[0]][a[1]]].map((v) => v.p), m = unit(cross(sub(P[1], P[0]), sub(P[2], P[0]))), v = P.map((p) => ({ p, n: m })); tris.push([v[0], v[1], v[2]], [v[0], v[2], v[3]]); }
-  return tris; }
-// a surface cut where f(point, normal) = 0; what lies on the f > 0 side is kept
-function clip(tris, f) { const out = [], val = new Map(), F = (v) => { let r = val.get(v); if (r === undefined) val.set(v, (r = f(v.p, v.n))); return r; }, mid = (a, b, u, w) => { const k = u / (u - w); return { p: a.p.map((v, e) => v + (b.p[e] - v) * k), n: unit(a.n.map((v, e) => v + (b.n[e] - v) * k)) }; };
-  for (const t of tris) { const s = t.map(F), up = s.filter((v) => v > 0).length; if (up === 3) out.push(t); if (up === 0 || up === 3) continue; const i = s.findIndex((v) => (up === 1 ? v > 0 : v <= 0)), a = t[i], b = t[(i + 1) % 3], c = t[(i + 2) % 3], x = mid(a, b, s[i], s[(i + 1) % 3]), y = mid(a, c, s[i], s[(i + 2) % 3]); if (up === 1) out.push([a, x, y]); else out.push([x, b, c], [x, c, y]); }
-  return out; }
-// the surface of parts that are already there, in mm on the right side (or both sides), with one smooth normal at every point
-const weld = (names, both) => { const T = [], W = new Map(); for (const o of parts.values()) if (names.includes(o.it.k + "|" + o.it.n) && (both || o.it.s !== "L")) for (const t of o.tris) { const v = t.map((q) => { const p = q.p.map((c) => c * 1000), k = p.map((c) => Math.round(c * 50)).join(); return W.get(k) || W.set(k, { p, n: [0, 0, 0] }).get(k); }), m = cross(sub(v[1].p, v[0].p), sub(v[2].p, v[0].p)); v.forEach((q) => (q.n = q.n.map((c, e) => c + m[e]))); T.push(v); } if (!T.length) throw new Error("no surface: " + names); for (const v of W.values()) v.n = unit(v.n); return T; };
-// how far a point is from a part (mm)
-const far = (names) => { const T = weld(names).map((t) => t.map((v) => v.p)), B = T.map((t) => [0, 1, 2].map((e) => [Math.min(t[0][e], t[1][e], t[2][e]), Math.max(t[0][e], t[1][e], t[2][e])])), G = new Map(); let wide = 0;
-  const lay = (m) => { wide = m; G.clear(); B.forEach((b, i) => { const [x, y, z] = b.map(([a, c]) => [Math.floor((a - m) / 4), Math.floor((c + m) / 4)]); for (let q = x[0]; q <= x[1]; q++) for (let r = y[0]; r <= y[1]; r++) for (let s = z[0]; s <= z[1]; s++) { const k = q + "," + r + "," + s; (G.get(k) || G.set(k, []).get(k)).push(i); } }); };
-  return (p, most) => { if (wide !== most) lay(most); let b = most; for (const i of G.get(p.map((c) => Math.floor(c / 4)).join()) || []) { let g = 0; for (let e = 0; e < 3; e++) { const d = Math.max(0, B[i][e][0] - p[e], p[e] - B[i][e][1]); g += d * d; } if (g >= b * b) continue; const [u, v, w] = T[i], x = sub(v, u), y = sub(w, u), z = sub(p, u), a = dot(x, x), c = dot(x, y), d = dot(y, y), f = dot(z, x), h = dot(z, y), k = a * d - c * c || 1; let s = (d * f - c * h) / k, r = (a * h - c * f) / k; if (s < 0 || r < 0 || s + r > 1) { let m = 1e9; for (const [A, E] of [[u, v], [v, w], [w, u]]) { const q = sub(E, A), l = Math.max(0, Math.min(1, dot(sub(p, A), q) / (dot(q, q) || 1))); m = Math.min(m, Math.hypot(...sub(p, A.map((c, e) => c + q[e] * l)))); } b = Math.min(b, m); } else b = Math.min(b, Math.hypot(...sub(z, x.map((c, e) => c * s + y[e] * r)))); } return b; }; };
-// big triangles that the edge of a small area runs through are made smaller first; those wholly outside are left out
-const dice = (T, f) => { const out = [], half = (a, b) => ({ p: a.p.map((v, e) => (v + b.p[e]) / 2), n: unit(a.n.map((v, e) => v + b.n[e])) }), go = (t, l) => { const [a, b, c] = t, m = Math.max(Math.hypot(...sub(a.p, b.p)), Math.hypot(...sub(b.p, c.p)), Math.hypot(...sub(c.p, a.p))); let y = 0, n = 0; for (let i = 0; i < 6; i++) for (let j = 0; j < 6 - i; j++) { const k = [i / 5, j / 5, (5 - i - j) / 5], at = (e) => [0, 1, 2].map((q) => a[e][q] * k[0] + b[e][q] * k[1] + c[e][q] * k[2]); f(at("p"), unit(at("n"))) > 0 ? y++ : n++; } if (!y) return; if (!n || !l || m < 0.8) return out.push(t); const x = half(a, b), z = half(b, c), w = half(c, a); for (const q of [[a, x, w], [x, b, z], [w, z, c], [x, z, w]]) go(q, l - 1); }; T.forEach((t) => go(t, 4)); return out; };
-// a skin d mm off such a surface: keep(p, n) > 0 says where; near = only within r mm of another part
-function shell(x) { const [of, d, keep, near, r] = x.shell, D = near && far(near); let T = weld(of, x.mid); if (!x.mid) T = clip(T, (p) => -p[0]); if (keep) T = clip(dice(T, keep), keep); if (D) { const f = (p) => r - D(p, r + 1); T = clip(dice(T, f), f); } const seen = new Map(), up = (v) => seen.get(v) || seen.set(v, { p: v.p.map((c, e) => c + v.n[e] * d), n: v.n }).get(v); T = T.map((t) => t.map(up)); if (!T.length) console.log("EMPTY", x.n); return T; }
-const COL = { nerves: "#f2c531", arteries: "#d2322d", veins: "#3f6fc4", muscles: "#b0483f" };
+use(parts);
 export const report = [];
 // ---------- stretches of the base model that are redrawn ----------
 { const drop = { "nerves|Facial nerve (VII)": (x, y, z) => y > 1569 && y < 1588 && x > -50 && z < 66 && z > 34, "arteries|Internal carotid artery": (x, y, z) => y > 1511, "veins|Internal jugular vein": (x, y) => y > 1443 && y < 1561, "veins|Superior thyroid vein": () => true, "veins|Transverse sinus": () => true, "veins|Sigmoid sinus": () => true, "veins|Superior sagittal sinus": () => true, "veins|Superior petrosal sinus": () => true, "veins|Inferior petrosal sinus": () => true, "nerves|Roots of brachial plexus": (x, y, z) => x < -24 && y > 1489 && z > 44.4 };
@@ -112,18 +76,25 @@ for (const [key, name, group, f] of CUT) for (const o of [...parts.values()]) { 
   for (const s of o.it.s ? [o.it.s] : ["R", "L"]) { const m = s === "L" ? -1 : 1; clip(T, (p) => Math.min(-p[0] * m, f([p[0] * m, p[1], p[2]]))).forEach((t) => put({ ...o.it, n: name, g: group, s, la: "", k: key.split("|")[0], x: 1 }, t.map(back))); }
   o.tris = clip(T, (p) => -f([o.it.s ? (o.it.s === "L" ? -p[0] : p[0]) : -Math.abs(p[0]), p[1], p[2]])).map((t) => t.map(back)); }
 for (const [key, f] of TUCK) for (const o of parts.values()) if (o.it.k + "|" + o.it.n === key && !o.it.x) { const m = o.it.s === "L" ? -1 : 1, seen = new Set(); for (const t of o.tris) for (const v of t) if (!seen.has(v)) { seen.add(v); const p = f([v.p[0] * 1000 * m, v.p[1] * 1000, v.p[2] * 1000]); if (p) v.p = [(p[0] * m) / 1000, p[1] / 1000, p[2] / 1000]; } }
-for (const x of list) {
-  if (x.copy) { for (const s of ["R", "L"]) { const it = { n: x.n, la: "", g: x.g, s, k: x.k, col: COL[x.k], x: 1 }, m = s === "L" ? -1 : 1; let c = 0; for (const p of [...parts.values()]) if (p.it.s === s && x.copy.includes(p.it.k + "|" + p.it.n)) for (const t of p.tris) { c++; put(it, t.map((v) => ({ p: [v.p[0] + (x.d[0] * m) / 1000, v.p[1] + x.d[1] / 1000, v.p[2] + x.d[2] / 1000], n: v.n }))); } if (!c) throw new Error("nothing to copy for " + x.n); } continue; }
-  const make = (f) => (x.rows ? sheet(x.rows, x.t, x.fine) : x.shell ? shell(x) : x.blob ? ball(x.blob, x.q) : x.paths.flatMap((p) => tube(p, f === 1 ? x.r : x.r * f, x.k !== "veins" || p.length > 5, x.flat, x.sides || x.rad ? x.sides || 14 : x.k === "muscles" || x.k === "brain" ? 10 : 7, x.rad && x.rad.map((v) => v * f)))), tris = make(1), left = x.lr ? make(x.lr) : tris; // lr: how thick the left one is
-  for (const s of x.mid ? [""] : ["R", "L"]) { const it = { n: x.n, la: "", g: s === "L" ? x.g.replace("Right common", "Left common") : x.g, s, k: x.k, col: x.col || COL[x.k], x: 1 }, m = s === "L" ? -1 : 1;
+// ---------- the pharynx and the muscles behind it are drawn apart (behind.mjs) ----------
+const warp = (k, n) => WARP.find((r) => r[0] === k && r[1].test(n))?.[2];
+{ let n = 0; for (const o of parts.values()) { const f = warp(o.it.k, o.it.n); if (!f || o.it.x) continue; const seen = new Set(); for (const t of o.tris) for (const v of t) if (!seen.has(v)) { seen.add(v); const d = f(v.p.map((c) => c * 1000)); if (d) { v.p = [v.p[0], v.p[1], v.p[2] + d / 1000]; n++; } } } console.log("points moved behind the pharynx", n); }
+// real parts (pack3.mjs) stand in for the drawn ones; of two nerves the drawn end on the scalp stays, where the real one stops
+const REAL = v8.deserialize(zlib.gunzipSync(fs.readFileSync(BASE + "real.bin"))), taken = new Set(REAL.map((r) => r.n)), KEEP = { "Supraorbital nerve": 1631, "Supratrochlear nerve": 1623 };
+for (const m of REAL) for (const s of m.mid ? [""] : ["R", "L"]) { const w = s === "L" ? -1 : 1, it = { n: m.n, la: "", g: m.g, s, k: m.k, col: m.col }, v = (i) => ({ p: [(m.P[i * 3] * w) / 1000, m.P[i * 3 + 1] / 1000, m.P[i * 3 + 2] / 1000], n: [m.N[i * 3] * w, m.N[i * 3 + 1], m.N[i * 3 + 2]] }); for (let q = 0; q < m.I.length; q += 3) put(it, w > 0 ? [v(m.I[q]), v(m.I[q + 1]), v(m.I[q + 2])] : [v(m.I[q]), v(m.I[q + 2]), v(m.I[q + 1])]); }
+for (const x of list) { if (taken.has(x.n) && !KEEP[x.n]) continue;
+  if (x.copy) { for (const s of ["R", "L"]) { const it = { n: x.n, la: "", g: x.g, s, k: x.k, col: x.col || COL[x.k], x: 1, ...(x.z && !INBOOK.has(x.n) ? { z: 1 } : {}) }, m = s === "L" ? -1 : 1; let c = 0; for (const p of [...parts.values()]) if (p.it.s === s && x.copy.includes(p.it.k + "|" + p.it.n)) for (const t of p.tris) { c++; put(it, t.map((v) => ({ p: [v.p[0] + (x.d[0] * m) / 1000, v.p[1] + x.d[1] / 1000, v.p[2] + x.d[2] / 1000], n: v.n }))); } if (!c) throw new Error("nothing to copy for " + x.n); } continue; }
+  const THIN = x.z && { spaces: 0.2, fascia: 0.12 }[x.k]; let tris = THIN ? thin(make(x), THIN) : make(x); if (KEEP[x.n]) tris = tris.filter((t) => t.every((v) => v.p[1] > KEEP[x.n])); let left = x.lr ? make(x, x.lr) : tris; const wf = x.z ? null : warp(x.k, x.n); if (wf) [tris, left] = [tris, left].map((T) => { const memo = new Map(); return T.map((t) => t.map((v) => memo.get(v) || memo.set(v, { p: [v.p[0], v.p[1], v.p[2] + wf(v.p)], n: v.n }).get(v))); }); // lr: how thick the left one is
+  for (const s of x.mid ? [""] : ["R", "L"]) { const it = { n: x.n, la: "", g: s === "L" ? x.g.replace("Right common", "Left common") : x.g, s, k: x.k, col: x.col || COL[x.k], x: 1, ...(x.z && !INBOOK.has(x.n) ? { z: 1 } : {}) }, m = s === "L" ? -1 : 1;
     (m < 0 ? left : tris).forEach((t) => put(it, (m < 0 ? [t[0], t[2], t[1]] : t).map((v) => ({ p: [(v.p[0] * m) / 1000, v.p[1] / 1000, v.p[2] / 1000], n: [v.n[0] * m, v.n[1], v.n[2]].map((a) => Math.round(a * 127)) })))); }
 }
 // ---------- holes and grooves ----------
 const CARVED = "./base/carved.bin", kept = fs.existsSync(CARVED) ? v8.deserialize(fs.readFileSync(CARVED)) : {}; let anew = 0; const pits = [], INSIDE = v8.deserialize(fs.readFileSync(BASE + "inner.bin")); for (const o of parts.values()) if (o.it.k === "bones" && !o.it.x) { const id = o.it.n + "|" + o.it.s; if (INSIDE[id]) { o.tris = INSIDE[id].tris; pits.push(...INSIDE[id].pits); continue; } const sig = stamp(o.it.n) + o.tris.length, k = kept[id]; if (k && k.sig === sig) { o.tris = k.tris; pits.push(...k.pits); } else { const p = []; o.tris = cut(o.tris, o.it.n, o.it.s, p); pits.push(...p); kept[id] = { sig, tris: o.tris, pits: p }; anew = 1; } }
 if (anew) fs.writeFileSync(CARVED, v8.serialize(kept)); console.log("cut", pits.length);
+wisdom(parts, put);
 // ---------- lines lying in a bone move out of it ----------
 { const shifts = new Map(), S = 1.5, done = (k, n) => k + "|" + n;
-  for (const pass of ["R", "L"]) for (const { it, tris } of parts.values()) { const inner = INNER[it.k]?.test(it.n); const mus = OFF.find((r) => r[0] === it.k && r[1].test(it.n)); if ((it.s !== pass && !(pass === "R" && it.s === "")) || !(mus || inner || FREE[it.k]?.test(it.n))) continue; const id = done(it.k, it.n), sg = it.s === "L" ? -1 : 1;
+  for (const pass of ["R", "L"]) for (const { it, tris } of parts.values()) { const inner = INNER[it.k]?.test(it.n); const mus = OFF.find((r) => r[0] === it.k && r[1].test(it.n)); if ((it.s !== pass && !(pass === "R" && it.s === "")) || !(mus || inner || FREE[it.k]?.test(it.n) || FREE2[it.k]?.test(it.n))) continue; const id = done(it.k, it.n), sg = it.s === "L" ? -1 : 1;
     const mm = (v) => [v.p[0] * 1000 * sg, v.p[1] * 1000, v.p[2] * 1000];
     for (let round = 0; round < 3; round++) { let P = shifts.get(id + round);
       if (pass === "R") { const m = new Map(); for (const t of tris) for (const v of t) { const q = mm(v), key = q.map((c) => Math.floor(c / S)).join(), o = m.get(key) || m.set(key, [0, 0, 0, 0]).get(key); q.forEach((c, e) => (o[e] += c)); o[3]++; }
@@ -149,16 +120,8 @@ if (anew) fs.writeFileSync(CARVED, v8.serialize(kept)); console.log("cut", pits.
     if (side === "R") C.forEach((c, i) => { if (!good.has(i)) console.log("LOOSE", k, c.o.it.n, "<" + c.o.it.g + ">", c.V[0].map((v) => v.toFixed(0)).join(), "size", c.V.length / 3); }); } }
 // ---------- write ----------
 const items = [], layers = { ...meta.layers };
-for (const k of Object.keys(meta.layers)) {
+for (const k of [...new Set([...Object.keys(meta.layers), ...edited])]) {
   if (!edited.has(k)) { items.push(...meta.items.filter((i) => i.k === k)); fs.copyFileSync(BASE + k + ".bin", OUT + k + ".bin"); continue; }
-  const pos = [], nor = [], idx = [], lit = []; // lit: how much light reaches the point (bones only)
-  for (const { it, tris } of [...parts.values()].filter((p) => p.it.k === k)) { const i0 = idx.length, mn = [9, 9, 9], mx = [-9, -9, -9], map = new Map();
-    for (const t of tris) for (const v of t) { const q = v.p.map(q16), key = q.join() + "," + v.n.join(); let r = map.get(key); if (r === undefined) { r = pos.length / 3; map.set(key, r); pos.push(...q); nor.push(...v.n); lit.push(v.s ?? 255); } v.p.forEach((c, e) => { mn[e] = Math.min(mn[e], c); mx[e] = Math.max(mx[e], c); }); idx.push(r); }
-    items.push({ ...it, i: i0, c: idx.length - i0, b: [...mn, ...mx].map((v) => +v.toFixed(4)) }); }
-  const nv = pos.length / 3, ni = idx.length, sh = k === "bones", W = new Uint8Array(nv * (sh ? 10 : 9) + ni * 3); if (sh) W.set(lit, nv * 9 + ni * 3); let o = 0;
-  for (let a = 0; a < 3; a++) { let p = 0; for (let v = 0; v < nv; v++) { const d = ((pos[v * 3 + a] - p) << 16) >> 16, z = ((d << 1) ^ (d >> 31)) & 65535; p = pos[v * 3 + a]; W[o + v] = z & 255; W[o + nv + v] = z >> 8; } o += nv * 2; }
-  for (let a = 0; a < 3; a++) { let p = 0; for (let v = 0; v < nv; v++) { const c = nor[v * 3 + a]; W[o + v] = (c - p) & 255; p = c; } o += nv; }
-  let p = 0; for (let q = 0; q < ni; q++) { const d = idx[q] - p, z = d >= 0 ? d * 2 : -d * 2 - 1; p = idx[q]; W[o + q] = z & 255; W[o + ni + q] = (z >> 8) & 255; W[o + 2 * ni + q] = (z >> 16) & 255; }
-  const z = zlib.gzipSync(W, { level: 9 }); fs.writeFileSync(OUT + k + ".bin", z); layers[k] = sh ? { nv, ni, sh: 1 } : { nv, ni }; console.log(k, Math.round(ni / 3), "tris", Math.round(z.length / 1024), "KB");
+  const { items: its, layer: l, bin } = packed([...parts.values()].filter((p) => p.it.k === k), meta, k === "bones"); items.push(...its); fs.writeFileSync(OUT + k + ".bin", bin); layers[k] = l; console.log(k, Math.round(l.ni / 3), "tris", Math.round(bin.length / 1024), "KB");
 }
 fs.copyFileSync(BASE + "cap.bin", OUT + "cap.bin"); const SK = JSON.parse(fs.readFileSync(BASE + "inside.json")); fs.writeFileSync(OUT + "meta.json", JSON.stringify({ ...meta, layers, items, pits, cap: { lo: SK.LO, step: SK.H * 2, n: SK.N.map((n) => (n + 1) >> 1) } })); console.log("added", list.length, "structures; items", meta.items.length, "→", items.length);

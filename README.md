@@ -120,9 +120,11 @@ The 3D model is shared under [CC BY-SA 4.0](https://creativecommons.org/licenses
 - [Z-Anatomy](https://github.com/Z-Anatomy/Models-of-human-anatomy) and [BodyParts3D](https://lifesciencedb.jp/bp3d/)
 - Brain for Blender (Anderson M. Winkler)
 - OpenEar (inner ear)
+- University of Dundee, School of Dentistry: maxillary and mandibular third molar, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), made smaller and set into the jaws
+- BodyParts3D 4.0, © The Database Center for Life Science, CC BY 4.0: nerves of the orbit, levator palati, pharyngeal raphe, vocalis, vocal ligament, thyrohyoid membrane and cuneiform cartilage, simplified and fitted to the model
 - by way of [Svitylo 3D Anatomy Atlas](https://github.com/authorOd/3d-anatomy-atlas)
 
-We cut out the head and neck, changed the look, corrected some parts, and drew the smaller nerves, vessels and muscles that were missing.
+We cut out the head and neck, changed the look, corrected some parts, moved apart what ran into each other, and drew the smaller nerves, vessels and muscles that were missing.
 
 [three.js](https://threejs.org) and [meshoptimizer](https://github.com/zeux/meshoptimizer) are used under the MIT licence.
 
