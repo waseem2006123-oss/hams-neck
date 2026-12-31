@@ -17,6 +17,15 @@ Free 3D anatomy of the head and neck. It opens in the browser, needs no account,
 - Runs on old phones too: it measures the device, moves with a lighter picture when it has to, and shows the full picture as soon as you stop (View, Movement)
 - Study by chapter, test yourself with a quiz, and draw on the view
 
+## Updates
+
+**2026-12-31: every detail of the course pages.** The course pages of the anatomy book (1 to 27, 31 to 72, 89 to 96, 108 to 121, 145 and 146) were read line by line and compared with the app.
+
+- 105 structures are now drawn, among them the five kinds of branches of the middle meningeal artery, the roots of the otic ganglion, the sympathetic ganglia and plexuses, the intrinsic muscles of the tongue, the folds, frenula and ducts of the mouth, the emissary veins and the two compartments of the temporomandibular joint
+- 109 new landmarks (385 in all), from the parts of each bone to the areas at the bottom of the internal acoustic meatus
+- 13 more openings and canals show what passes through them (46 in all)
+- Corrections to the open model: right and left swapped on some labels, origin and insertion swapped on some attachments, and nerves, nodes and muscles that lay in the wrong place
+- "Follow" now runs the right way for the accessory nerve and for the petrosal nerves and the nerve of the pterygoid canal
 ## Run it on your computer
 
 You need [Node.js](https://nodejs.org) 18 or newer.
