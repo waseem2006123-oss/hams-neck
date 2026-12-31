@@ -403,9 +403,10 @@ const pageHas = (p) => ({ names: new Set(Object.keys(PG.s).filter((n) => PG.s[n]
 async function openPage(p, c) {
   const { names, marks } = pageHas(p), like = LIKE[p] || p, base = CH.filter((x) => x.p && !x.page && !x.own && x.p <= like).reduce((a, x) => (x.p > a.p ? x : a)), roof = p === 17;
   const topic = (it) => !it.z && names.has(it.n) && it.k !== "bones" && it.k !== "teeth" && (isMain(base, it) || on(base.show, it)), any = !WHOLE.has(p) && items.some(topic);
+  const inTongue = names.has("Genioglossus muscle") || names.has("Hyoglossus muscle"); // the muscles lie inside the tongue
   sheet(null); closeMarks(); select(-1); setCut(null); setColors(false); lmAll = false; chapter = c || { t: pageName(p), p }; pv = { p, names, marks, right: base.right, topic }; $("#chip").hidden = false; $("#chipname").textContent = chapter.t; $("#chippage").textContent = `p. ${p}`;
   await apply((it) => { if (it.z || it.k === "attach" || it.k === "skin" || it.k === "areas" || (base.right && it.s === "L")) return HIDE; if (roof) return it.k === "bones" && /^(Frontal|Parietal|Occipital) bone$/.test(it.n) ? VIS : HIDE;
-    if (it.k === "bones" || it.k === "teeth") return on(base.show, it) ? VIS : on(base.ghost, it) || names.has(it.n) ? GHOST : HIDE; return !names.has(it.n) ? HIDE : !any || topic(it) ? VIS : GHOST; });
+    if (it.k === "bones" || it.k === "teeth") return on(base.show, it) ? VIS : on(base.ghost, it) || names.has(it.n) ? GHOST : HIDE; return !names.has(it.n) ? HIDE : it.n === "Tongue" && inTongue ? GHOST : !any || topic(it) ? VIS : GHOST; });
   const cutAt = roof ? null : base.cut; if (cutAt) { setCut(cutAt[0]); level(cutAt[1]); placeCap(); }
   if (roof) roofCut();
   const vis = items.filter((it, i) => st[i] === VIS), soft = vis.filter((it) => it.k !== "bones" && it.k !== "teeth"), box = boxOf(p > 42 && soft.length ? soft : vis.length ? vis : items.filter((it, i) => st[i] !== HIDE)).intersect(p > 152 ? NECK : HEAD); if (FOSSA[p]) look(new THREE.Box3(new THREE.Vector3(...FOSSA[p][0]), new THREE.Vector3(...FOSSA[p][1])), FOSSA[p][2], 1.06); else look(box, roof ? [0, -1, 0.01] : base.dir, 1.15);
