@@ -34,7 +34,7 @@ export const INFO = {
   "Facial nerve (VII)": [["Exits by", "Internal acoustic meatus, then stylomastoid foramen"], ["Supplies", "Muscles of facial expression"]],
   "Glossopharyngeal nerve (IX)": [["Exits by", "Jugular foramen"], ["Supplies", "Posterior 1/3 of tongue, stylopharyngeus, parotid gland"]],
   "Vagus nerve (X)": [["Exits by", "Jugular foramen"]], "Accessory nerve (XI)": [["Exits by", "Jugular foramen"], ["Supplies", "Sternocleidomastoid and trapezius"]],
-  "Hypoglossal nerve (XII)": [["Exits by", "Hypoglossal canal"], ["Supplies", "Tongue muscles except palatoglossus"]],
+  "Hypoglossal nerve (XII)": [["Exits by", "Hypoglossal canal"], ["Path", "Across both carotids, then forward on hyoglossus, below the lingual nerve, the submandibular ganglion and the duct"], ["Supplies", "Tongue muscles except palatoglossus"]],
   "Oculomotor nerve (III)": [["Exits by", "Superior orbital fissure"]], "Trochlear nerve (IV)": [["Exits by", "Superior orbital fissure"], ["Supplies", "Superior oblique"]],
   "Abducens nerve (VI)": [["Exits by", "Superior orbital fissure"], ["Supplies", "Lateral rectus"]], "Optic nerve (II)": [["Exits by", "Optic canal"]], "Olfactory nerve (I)": [["Passes", "Cribriform plate of ethmoid"]],
   "Vestibulocochlear nerve (VIII)": [["Enters", "Internal acoustic meatus"]],
