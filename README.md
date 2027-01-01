@@ -5,6 +5,7 @@ Free 3D anatomy of the head and neck. It opens in the browser, needs no account,
 [![Hams & Neck](landing/share.jpg)](https://head-neck-3d.vercel.app)
 
 - **Open the app:** https://head-neck-3d.vercel.app
+- **Try the next version, before it replaces the app:** https://hams-neck-new.vercel.app
 - **How to install it on iPhone and Android (in Arabic):** https://hams-neck.vercel.app
 
 ## What you can do in it
