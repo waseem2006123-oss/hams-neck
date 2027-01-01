@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "./vendor/OrbitControls.js";
 import { INFO } from "./info.js";
+import { plus } from "./plus.js";
 import { BOOK, FORAMINA } from "./book.js";
 import MARKS from "./marks.json";
 import PG from "./pages.json";
@@ -15,11 +16,12 @@ const $ = (q) => document.querySelector(q);
 const LAYERS = [["bones", "Bones"], ["teeth", "Teeth"], ["muscles", "Muscles"], ["arteries", "Arteries"], ["veins", "Veins"], ["nerves", "Nerves"], ["organs", "Glands and organs"], ["joints", "Ligaments and joints"], ["senses", "Eye and ear"], ["fascia", "Fasciae"], ["attach", "Muscle attachments"], ["lymph", "Lymph nodes"], ["brain", "Brain and dura"], ["skin", "Skin"]];
 const START = ["bones", "teeth"], QUICK = ["bones", "muscles", "arteries", "veins", "nerves", "organs", "senses", "brain", "lymph", "skin"];
 const VIS = 0, GHOST = 1, HIDE = 2, THIN = new Set(["nerves", "arteries", "veins"]);
+const FRONT = ["skin", "fascia", "muscles", "organs", "lymph", "veins", "arteries", "nerves", "attach", "senses", "joints", "bones", "teeth", "brain"];
 const PAL = ["#e8b04b", "#6fb1a0", "#d9826b", "#8fa8d6", "#c98fb8", "#a9b85c", "#e3cf8f", "#7fc0d4", "#c7a07a", "#9d8fd0", "#e39aa0", "#8cc48a"];
 
 /* ---------- data ---------- */
 const HN = window.HN, { inline, bin } = HN; // boot.js, inside the page, fetches the files and keeps them on the device
-let meta, items, st, L = {}, sel = -1, undo = [], dirty = true;
+let meta, items, st, L = {}, sel = -1, undo = [], dirty = true, P = null;
 
 /* ---------- scene ---------- */
 const canvas = $("canvas"), scene = new THREE.Scene();
@@ -39,11 +41,20 @@ function drawScene() {
   const was = scene.children.map((x) => x.visible); own.forEach((x) => (x.visible = false)); renderer.render(scene, cam);
   scene.children.forEach((x, i) => { x.visible = x.isLight || x === cam || (own.includes(x) && was[i]); }); renderer.clippingPlanes = []; renderer.autoClear = false; renderer.render(scene, cam); renderer.autoClear = true; renderer.clippingPlanes = [plane]; scene.children.forEach((x, i) => (x.visible = was[i]));
 }
-let quick = 0, lastAt = 0, slow = 0, drags = 0; // on a slow device the shadows wait until the view rests
+// while the view moves it is drawn with fewer points when the device cannot keep up, and with more again when it can; at rest it is always sharp
+const LEAST = 0.55; let most = 1, since = 0, raised = -99;
+function pace(dt) {
+  if (dt > 200) { since = 0; if (dt > 3000) most = 1; return; } if (++since < 6) return; const q = studio.scale;
+  if (slow > 21 && q > LEAST) { studio.scale = Math.max(LEAST, q - (slow > 34 ? 0.14 : 0.07)); if (raised-- > 0) most = studio.scale; slow = Math.min(slow, 21 + (slow - 21) * 0.5); since = 0; }
+  else if (slow < 17.8 && q < most && since > 24) { studio.scale = Math.min(most, q + 0.07); raised = 2; since = 0; }
+}
+let turned = 0, quick = 0, lastAt = 0, slow = 0, drags = 0; // on a slow device the shadows wait until the view rests
 function paintScene() {
-  const now = performance.now(), dt = now - lastAt; lastAt = now; if (dt < 200) slow += (dt - slow) * 0.12; quick = slow > 42 ? 1 : slow < 26 ? 0 : quick;
-  if (slow > 62 && fine === 1 && devicePixelRatio > 1 && ++drags > 40) { fine = 0.72; slow = 30; requestAnimationFrame(size); }
-  studio.shadows = !cut && !quick; studio.power = glass ? 0.45 : 1; studio.slices = 2; frameLight(); studio.fresh(); studio.paint(drawScene);
+  const now = performance.now(), dt = now - lastAt; lastAt = now; if (dt < 200) slow += (dt - slow) * 0.12; pace(dt); quick = slow > 42 && studio.scale <= LEAST ? 1 : slow < 26 ? 0 : quick;
+  if (slow > 62 && studio.scale <= LEAST && fine === 1 && devicePixelRatio > 1 && ++drags > 40) { fine = 0.72; slow = 30; requestAnimationFrame(size); }
+  studio.shadows = !cut && !quick; studio.power = glass ? 0.45 : 1; studio.slices = 2; frameLight(); studio.fresh();
+  const sm = renderer.shadowMap; if (dt > 200 || turned) { turned = 0; sm.autoUpdate = true; } else { turned = 1; sm.autoUpdate = slow < 13; } // while the view turns, the shadows are drawn anew in every second picture
+  studio.paint(drawScene); sm.autoUpdate = true;
 }
 const frameLight = () => { studio.view(ctl.target, cam.position.distanceTo(ctl.target)); };
 function rest() { if (studio.count() >= studio.TOTAL) return; studio.shadows = !cut; frameLight(); studio.refine(drawScene); }
@@ -62,7 +73,8 @@ const load = (k) => (pending[k] ??= (async () => {
   const lit = meta.layers[k].sh ? W.subarray(nv * 9 + ni * 3, nv * 10 + ni * 3) : null; // how much light reaches each point of the bone
   const base = () => { const g = new THREE.BufferGeometry(); g.setAttribute("position", P); g.setAttribute("normal", N); g.setAttribute("color", C); if (k === "bones") g.setAttribute("rest", P); return g; };
   const P = new THREE.BufferAttribute(pos, 3), N = new THREE.BufferAttribute(nor, 4, true), C = new THREE.BufferAttribute(col, 4, true);
-  const mk = (m, order) => { const g = base(); g.setIndex(new THREE.BufferAttribute(new Uint32Array(ni), 1)); const x = new THREE.Mesh(g, m); x.frustumCulled = false; x.renderOrder = order; x.castShadow = x.receiveShadow = !order; scene.add(x); return x; };
+  const list = new THREE.BufferAttribute(new Uint32Array(ni), 1); // one list for both: what is shown is filled in from the front, what is faded from the back
+  const mk = (m, order) => { const g = base(); g.setIndex(list); const x = new THREE.Mesh(g, m); x.frustumCulled = false; x.renderOrder = order || FRONT.indexOf(k) / 20 - 1; /* outer layers first, so what they cover costs nothing */ x.castShadow = x.receiveShadow = !order; scene.add(x); return x; };
   L[k] = { pos, idx, nor, col, lit, P, N, C, base, solid: mk(material(k), 0), ghost: mk(M.ghost, 2) }; L[k].veil = new THREE.Mesh(L[k].ghost.geometry, veil); Object.assign(L[k].veil, { frustumCulled: false, renderOrder: 1.5, visible: false }); scene.add(L[k].veil);
   if (fib) { L[k].solid.geometry.setAttribute("fib", fib[k].F); L[k].T = fib[k].T; }
   paint(k); rebuild(k);
@@ -79,9 +91,11 @@ function paint(k) {
   l.C.needsUpdate = true; dirty = true;
 }
 function rebuild(k) {
-  const l = L[k]; if (!l) return; const a = l.solid.geometry.index, g = l.ghost.geometry.index; let na = 0, ng = 0;
-  items.forEach((it, i) => { if (it.k !== k || st[i] === HIDE) return; const part = l.idx.subarray(it.i, it.i + it.c); if (st[i] === VIS) { a.array.set(part, na); na += it.c; } else { g.array.set(part, ng); ng += it.c; } });
-  if (k === "senses") eye.value = items.some((it, i) => it.n === "Iris" && st[i] === VIS) ? 1 : 0; a.needsUpdate = g.needsUpdate = true; l.solid.geometry.setDrawRange(0, na); l.ghost.geometry.setDrawRange(0, ng); l.solid.visible = na > 0; l.ghost.visible = ng > 0; l.veil.visible = glass && ng > 0; dirty = true;
+  const l = L[k]; if (!l) return; l.ids ??= items.flatMap((it, i) => (it.k === k ? [i] : [])); const now = l.ids.map((i) => st[i]).join(""); l.veil.visible = glass && l.ghost.visible; dirty = true; if (l.was === now) return; l.was = now; // nothing new: the list on the graphics card still holds
+  const a = l.solid.geometry.index, ni = a.array.length; let na = 0, ng = ni;
+  l.ids.forEach((i) => { const it = items[i]; if (st[i] === HIDE) return; const part = l.idx.subarray(it.i, it.i + it.c); if (st[i] === VIS) { a.array.set(part, na); na += it.c; } else a.array.set(part, (ng -= it.c)); });
+  a.clearUpdateRanges(); if (l.up) { if (na) a.addUpdateRange(0, na); if (ng < ni) a.addUpdateRange(ng, ni - ng); } l.up = true; if (na || ng < ni) a.needsUpdate = true;
+  if (k === "senses") eye.value = items.some((it, i) => it.n === "Iris" && st[i] === VIS) ? 1 : 0; l.solid.geometry.setDrawRange(0, na); l.ghost.geometry.setDrawRange(ng, ni - ng); l.solid.visible = na > 0; l.ghost.visible = ng < ni; l.veil.visible = glass && ng < ni;
 }
 
 /* ---------- state ---------- */
@@ -123,7 +137,7 @@ function select(i) {
   const pg = pageOf(it), at = PG.s[it.n] || []; $("#ref").hidden = !pg && !at.length; if (at.length) pageLinks($("#ref"), at, pg && at.includes(pg.p) ? pg.p : 0); else if (pg) $("#ref").textContent = `Book p. ${pg.p}: ${pg.t}`;
   $("#landm").hidden = !BONES.includes(it.n); $("#landm").onclick = () => openBone(it.n); boneMarks(it);
   const fam = family(it); $("#tree").hidden = fam.size < 2; $("#tree").textContent = `Show with its branches (${fam.size - 1})`; $("#tree").onclick = () => withBranches(it); $("#drawn").hidden = !it.x;
-  $("#follow").hidden = !canFollow(it); $("#follow").onclick = () => follow(i); const mus = it.k === "muscles" && Object.keys(WORK).find((n) => WORK[n].test(it.n)); $("#jawgo").hidden = !mus; if (mus) $("#jawgo").onclick = () => startJaw(ACTS[mus][0][0], mus); $("#more").hidden = !rows.length; $("#info").hidden = true; $("#more").setAttribute("aria-expanded", "false");
+  $("#follow").hidden = !canFollow(it); $("#follow").onclick = () => follow(i); const mus = it.k === "muscles" && Object.keys(WORK).find((n) => WORK[n].test(it.n)); $("#jawgo").hidden = !mus; if (mus) $("#jawgo").onclick = () => startJaw(ACTS[mus][0][0], mus); $("#more").hidden = !rows.length; $("#info").hidden = true; $("#more").setAttribute("aria-expanded", "false"); P?.onSelect(it);
 }
 
 const family = (it) => { const set = new Set([it.n]); if (!THIN.has(it.k)) return set; for (let n = 0; n !== set.size; ) { n = set.size; items.forEach((x) => { if (x.k === it.k && set.has(x.g)) set.add(x.n); }); } return set; };
@@ -363,7 +377,7 @@ function parts() {
 const goTo = async (i, zoom) => { sheet(null); if (zoom) { const it = items[i]; await withBranches(it); if (family(it).size < 2) select(i); return; } if (st[i] !== VIS) await apply((x, j) => (j === i ? VIS : st[j])); select(i); };
 const rowFor = (i, zoom) => { const it = items[i], b = el("button", { className: "row" }, el("bdi", { textContent: it.n, dir: "ltr" }), el("small", { textContent: `${LAYERS.find((l) => l[0] === it.k)[1]} · ${SIDE[it.s]}` })); b.onclick = () => goTo(i, zoom); return el("li", {}, b); };
 const pageOf = (it) => CH.filter((c) => c.p && (c.main || c.mainGroup) && isMain(c, it)).sort((a, b) => (b.sub || 0) - (a.sub || 0))[0];
-async function reset() { lmAll = false; sheet(null); closeMarks(); select(-1); setCut(null); setColors(false); chapter = null; $("#chip").hidden = true; await apply((it) => (it.k === "teeth" || (it.k === "bones" && (/Bones of cranium|Hyoid|skull/i.test(it.g + it.n) || /^(Mandible|Incus|Malleus|Stapes)$/.test(it.n))) ? VIS : HIDE)); look(FACE, [-0.55, 0.06, 1], 1.08); }
+async function reset() { P?.reset(); P?.setScope(false); lmAll = false; sheet(null); closeMarks(); select(-1); setCut(null); setColors(false); chapter = null; $("#chip").hidden = true; await apply((it) => (it.k === "teeth" || (it.k === "bones" && (/Bones of cranium|Hyoid|skull/i.test(it.g + it.n) || /^(Mandible|Incus|Malleus|Stapes)$/.test(it.n))) ? VIS : HIDE)); look(FACE, [-0.55, 0.06, 1], 1.08); }
 
 /* ---------- interface ---------- */
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -502,17 +516,18 @@ progress();
 Object.entries(TYPES).forEach(([k, [, , c]], i) => { const b = el("button", {}, dot(c), el("span", { textContent: { f: "Foramina", g: "Grooves", p: "Processes", l: "Lines" }[k] })), twin = $("#kinds").children[i]; b.setAttribute("aria-pressed", true); b.onclick = () => twin.click(); new MutationObserver(() => b.setAttribute("aria-pressed", twin.getAttribute("aria-pressed"))).observe(twin, { attributes: true }); $("#legend").append(b); });
 
 /* ---------- quiz ---------- */
-const TOPICS = [["marks", "Bone landmarks"], ["foramina", "What passes through"], ["nerves", "Nerves"], ["arteries", "Arteries"], ["veins", "Veins"], ["muscles", "Muscles"], ["miss", "My mistakes"]], WAYS = [["mix", "Mixed"], ["name", "Name it"], ["find", "Find it"]];
+const TOPICS = [["marks", "Bone landmarks"], ["foramina", "What passes through"], ["nerves", "Nerves"], ["arteries", "Arteries"], ["veins", "Veins"], ["muscles", "Muscles"], ["facts", "Muscle facts"], ["teeth", "Teeth"], ["miss", "My mistakes"]], WAYS = [["mix", "Mixed"], ["name", "Name it"], ["find", "Find it"]];
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 let quiz = null, qTopic = "marks", qWay = "mix";
 const FQ = () => FORAMINA.filter((f) => !/canal$|fissure$/.test(f.t) || /^(Hypoglossal|Carotid|Opening|Superior orbital|Inferior orbital)/.test(f.t));
 function pool(t) {
   if (t === "foramina") return FQ().map((f) => ({ key: "f|" + f.t, n: f.t, g: "", f }));
   if (t === "marks") return MARKS.map((m, i) => ({ key: "m|" + m.n, n: m.n, g: m.t, i, m }));
-  if (t === "miss") return db.get("miss", []).map((k) => { const p = k.split("|"); return pool(p[0] === "m" ? "marks" : p[0] === "f" ? "foramina" : p[1]).find((x) => x.key === k); }).filter(Boolean);
-  const seen = new Set(); return items.map((it, i) => ({ key: `s|${it.k}|${it.n}`, n: it.n, g: it.g, i, it })).filter((x) => x.it.k === t && x.it.s !== "L" && !seen.has(x.n) && pageOf(x.it) && seen.add(x.n));
+  if (t === "miss") { const due = db.get("due", {}), now = Date.now(); return db.get("miss", []).filter((k) => !(due[k] && due[k][1] > now)).map((k) => { const p = k.split("|"); return pool(p[0] === "m" ? "marks" : p[0] === "f" ? "foramina" : p[0] === "q" ? "facts" : p[1]).find((x) => x.key === k); }).filter(Boolean); }
+  if (t === "facts") { const had = new Set(); return items.map((it, i) => ({ it, i })).filter(({ it }) => it.k === "muscles" && it.s !== "L" && (INFO[it.n] || [])[0]?.[0] === "Origin" && !had.has(it.n) && had.add(it.n)).flatMap(({ it, i }) => ["nerve", "which", "act"].map((q) => ({ key: `q|${it.n}|${q}`, n: it.n, g: it.g, i, it, q }))); }
+  const seen = new Set(); return items.map((it, i) => ({ key: `s|${it.k}|${it.n}`, n: it.n, g: it.g, i, it })).filter((x) => x.it.k === t && x.it.s !== "L" && !seen.has(x.n) && (t === "teeth" || pageOf(x.it)) && seen.add(x.n));
 }
-function quizMenu() { const list = (id, L, cur, set) => $(id).replaceChildren(...L.map(([k, t]) => { const n = k === "miss" ? pool(k).length : 0, b = el("button", { textContent: k === "miss" ? `${t} (${n})` : t }); b.setAttribute("aria-pressed", k === cur()); b.disabled = k === "miss" && !n; b.onclick = () => { set(k); quizMenu(); }; return b; })); if (qTopic === "miss" && !pool("miss").length) qTopic = "marks"; list("#qtopics", TOPICS, () => qTopic, (k) => (qTopic = k)); list("#qways", WAYS, () => qWay, (k) => (qWay = k)); $("#qwaywrap").hidden = qTopic === "foramina"; }
+function quizMenu() { const list = (id, L, cur, set) => $(id).replaceChildren(...L.map(([k, t]) => { const n = k === "miss" ? pool(k).length : 0, b = el("button", { textContent: k === "miss" ? `${t} (${n})` : t }); b.setAttribute("aria-pressed", k === cur()); b.disabled = k === "miss" && !n; b.onclick = () => { set(k); quizMenu(); }; return b; })); if (qTopic === "miss" && !pool("miss").length) qTopic = "marks"; list("#qtopics", TOPICS, () => qTopic, (k) => (qTopic = k)); list("#qways", WAYS, () => qWay, (k) => (qWay = k)); $("#qwaywrap").hidden = qTopic === "foramina" || qTopic === "facts"; }
 document.querySelectorAll("[data-sheet=quiz]").forEach((b) => b.addEventListener("click", quizMenu));
 $("#qstart").onclick = () => startQuiz();
 function startQuiz(list) { sheet(null); const p = list || shuffle(pool(qTopic)).slice(0, 10); quiz = { list: p, n: -1, right: 0, wrong: [], ask: null }; document.body.classList.add("quiz"); $("#qz").hidden = false; nextQ(); }
@@ -522,33 +537,39 @@ const mid = (it) => [0, 1, 2].map((e) => (it.b[e] + it.b[e + 3]) / 2);
 async function nextQ() {
   const z = quiz; z.n++; if (z.n >= z.list.length) return quizEnd(); const x = z.list[z.n]; z.ask = null; document.body.classList.add("asking");
   $("#qcount").textContent = `Question ${z.n + 1} of ${z.list.length}`; $("#qscore").textContent = `${z.right} correct`; $("#qtext").textContent = "One moment…"; $("#qopts").replaceChildren(); $("#qnote").hidden = true; $("#qnext").hidden = true;
-  let way = x.f ? "pass" : qWay === "mix" ? (Math.random() < 0.5 ? "name" : "find") : qWay; if (way === "find" && !findable(x)) way = "name";
-  if (way === "pass") { await reset(); $("#qtext").textContent = "Which opening transmits this?"; $("#qnote").hidden = false; $("#qnote").textContent = x.f.what; }
+  let way = x.q ? "fact" : x.f ? "pass" : qWay === "mix" ? (Math.random() < 0.5 ? "name" : "find") : qWay; if (way === "find" && !findable(x)) way = "name";
+  const fact = (n, t) => (INFO[n] || []).find((r) => r[0] === t)?.[1] || "";
+  if (way === "fact") { if (x.q === "nerve") { await withBranches(x.it); select(x.i); look(boxOf([x.it]), [-1, 0.03, 0.5], 1.8); $("#qtext").textContent = `Which nerve supplies: ${x.n}?`; } else { await reset(); $("#qtext").textContent = "Which muscle is it?"; $("#qnote").hidden = false; $("#qnote").textContent = x.q === "act" ? `Action: ${fact(x.n, "Action")}. Nerve: ${fact(x.n, "Nerve")}` : `Origin: ${fact(x.n, "Origin")}. Insertion: ${fact(x.n, "Insertion")}`; } }
+  else if (way === "pass") { await reset(); $("#qtext").textContent = "Which opening transmits this?"; $("#qnote").hidden = false; $("#qnote").textContent = x.f.what; }
   else if (way === "name" && x.m) { await openMark(x.i); shown.forEach((s) => { s.o.visible = s.i === x.i && s.s === 1; }); $("#qtext").textContent = "What is the marked landmark?"; }
-  else if (way === "name") { await withBranches(x.it); select(x.i); look(boxOf([x.it]), [-1, 0.03, 0.5], 1.8); $("#qtext").textContent = `Which ${{ nerves: "nerve", arteries: "artery", veins: "vein", muscles: "muscle" }[x.it.k]} is this?`; }
+  else if (way === "name") { await withBranches(x.it); select(x.i); look(boxOf([x.it]), [-1, 0.03, 0.5], 1.8); $("#qtext").textContent = `Which ${{ nerves: "nerve", arteries: "artery", veins: "vein", muscles: "muscle", teeth: "tooth" }[x.it.k]} is this?`; }
   else if (x.m) { kinds = new Set("fgpl"); [...$("#kinds").children].forEach((b) => b.setAttribute("aria-pressed", true)); await openBone(x.m.b.includes("|") ? null : x.m.b); if (!shown.some((s) => s.i === x.i)) { way = "name"; await openMark(x.i); } $("#qtext").textContent = way === "find" ? `Tap on: ${x.n}` : "What is the marked landmark?"; }
   else { // the structure among its neighbours, leaving out what would lie over it
     const c = mid(x.it), near = pool(x.it.k).filter((o) => o.n !== x.n && !family(x.it).has(o.n) && !family(o.it).has(x.n)).map((o) => { const q = mid(o.it); return [Math.hypot(q[0] - c[0], q[1] - c[1], q[2] - c[2]), o, q]; }).filter(([, o, q]) => x.it.k !== "muscles" || !(q[0] < c[0] - 0.002 && [1, 2].every((e) => o.it.b[e] < c[e] && o.it.b[e + 3] > c[e]))).sort((a, b) => a[0] - b[0]).slice(0, x.it.k === "muscles" ? 6 : 8).map((o) => o[1].i), set = new Set([x.i, ...near]);
     closeMarks(); select(-1); setCut(null); chapter = null; await apply((it, i) => (set.has(i) ? VIS : (it.k === "bones" && (/Bones of cranium/.test(it.g) || it.n === "Mandible")) || it.k === "teeth" ? GHOST : HIDE)); look(boxOf([...set].map((i) => items[i])), [-1, 0.03, 0.5], 1.15); $("#qtext").textContent = `Tap on: ${x.n}`; }
   if (quiz !== z) return;
-  if (way !== "find") { const kin = (o) => { const p = norm(o.n), q = norm(x.n); if (p.includes(q) || q.includes(p)) return true; if (x.it) return family(x.it).has(o.n) || family(o.it).has(x.n); return !!x.m && o.m.t === x.m.t && Math.hypot(...x.m.p[0].map((v, e) => v - o.m.p[0][e])) < 0.004; }, same = pool(x.f ? "foramina" : x.m ? "marks" : x.it.k).filter((o) => o.n !== x.n && !kin(o)), rel = shuffle(same.filter((o) => (x.m ? o.g === x.g && o.m.b.split("|").some((b) => x.m.b.includes(b)) : o.g === x.g))), pickd = [...rel.slice(0, 3)]; shuffle(same).forEach((o) => { if (pickd.length < 3 && !pickd.includes(o)) pickd.push(o); });
+  if (way === "fact" && x.q === "nerve") { const plain = (s) => s.split(/;|,(?![^(]*\))/)[0], tag = (s) => (s.match(/\((?:VII|VI|IV|V\d?|III|IX|XII|XI|X)|ansa|rami|suboccipital|scapular|plexus|\bC\d/i) || [s])[0].toLowerCase(), right = plain(fact(x.n, "Nerve")), had = new Set([tag(right)]), wrong = []; shuffle(pool("facts")).forEach((o) => { const t = plain(fact(o.n, "Nerve")); if (wrong.length < 3 && !had.has(tag(t))) { had.add(tag(t)); wrong.push(t); } });
+    x.says = right; $("#qopts").replaceChildren(...shuffle([right, ...wrong]).map((t) => { const b = el("button", { textContent: t }); b.onclick = () => answer(t === right, t); return b; })); }
+  else if (way !== "find") { const same3 = (o) => x.q && (x.q === "act" ? ["Action"] : ["Origin", "Insertion"]).every((t) => fact(o.n, t) === fact(x.n, t)), kin = (o) => { const p = norm(o.n), q = norm(x.n); if (p.includes(q) || q.includes(p)) return true; if (x.it) return family(x.it).has(o.n) || family(o.it).has(x.n); return !!x.m && o.m.t === x.m.t && Math.hypot(...x.m.p[0].map((v, e) => v - o.m.p[0][e])) < 0.004; }, same = pool(x.f ? "foramina" : x.m ? "marks" : x.q ? "facts" : x.it.k).filter((o) => o.n !== x.n && !kin(o) && !same3(o) && (!x.q || o.q === x.q)), rel = shuffle(same.filter((o) => (x.m ? o.g === x.g && o.m.b.split("|").some((b) => x.m.b.includes(b)) : o.g === x.g))), pickd = [...rel.slice(0, 3)]; shuffle(same).forEach((o) => { if (pickd.length < 3 && !pickd.includes(o)) pickd.push(o); });
     $("#qopts").replaceChildren(...shuffle([x, ...pickd]).map((o) => { const b = el("button", { textContent: o.n }); b.onclick = () => answer(o.n === x.n, o.n); return b; })); }
   else { const b = el("button", { textContent: "Show me" }); b.onclick = () => answer(false, null); $("#qopts").replaceChildren(b); }
   z.ask = { x, way }; dirty = true;
 }
 function quizTap(x, y) { const a = quiz.ask; if (!a || a.way !== "find") return; if (a.x.m) { if (pickMark(x, y, a.x.i)) return answer(true, a.x.n); const g = pickMark(x, y); return g ? answer(false, MARKS[g.i].n) : toast("No landmark there. Try again"); } const i = pick(x, y); if (i < 0 || items[i].k !== a.x.it.k) return toast("Tap one of the coloured structures"); answer(items[i].n === a.x.n, items[i].n); }
 async function answer(ok, got) {
-  const z = quiz, a = z.ask; if (!a) return; z.ask = null; const x = a.x; document.body.classList.remove("asking"); ok ? z.right++ : z.wrong.push(x); const miss = db.get("miss", []).filter((k) => k !== x.key); db.set("miss", ok ? miss : [x.key, ...miss].slice(0, 60));
-  $("#qscore").textContent = `${z.right} correct`; $("#qtext").textContent = ok ? "Correct" : a.way === "find" ? (got ? `That is ${got}` : "Here it is") : "Not this one"; $("#qnote").hidden = false; $("#qnote").textContent = x.m && x.m.w ? `${x.n}. ${x.m.w}` : x.f ? `${x.n}: ${x.f.what}` : (INFO[x.n] || []).slice(0, 2).reduce((s, [t, v]) => `${s} ${t}: ${v}.`, `${x.n}.`);
-  if (a.way === "find") $("#qopts").replaceChildren(); else [...$("#qopts").children].forEach((b) => { b.disabled = true; b.className = b.textContent === x.n ? "ok" : b.textContent === got ? "no" : ""; });
+  const z = quiz, a = z.ask; if (!a) return; z.ask = null; const x = a.x; document.body.classList.remove("asking"); ok ? z.right++ : z.wrong.push(x);
+  const old = db.get("miss", []), miss = old.filter((k) => k !== x.key), due = db.get("due", {}), DAYS = [1, 3, 7], times = ok ? (due[x.key]?.[0] || 0) + 1 : 0; // a mistake comes back after one, three and seven days, until it was right each time
+  if (!ok) { due[x.key] = [0, 0]; db.set("miss", [x.key, ...miss].slice(0, 90)); } else if (old.includes(x.key)) { if (times > DAYS.length) { delete due[x.key]; db.set("miss", miss); } else due[x.key] = [times, Date.now() + DAYS[times - 1] * 864e5 - 36e5 * 4]; } db.set("due", due);
+  $("#qscore").textContent = `${z.right} correct`; $("#qtext").textContent = ok ? "Correct" : a.way === "find" ? (got ? `That is ${got}` : "Here it is") : "Not this one"; $("#qnote").hidden = false; $("#qnote").textContent = x.m && x.m.w ? `${x.n}. ${x.m.w}` : x.f ? `${x.n}: ${x.f.what}` : (INFO[x.n] || []).slice(0, x.q ? 4 : 2).reduce((s, [t, v]) => `${s} ${t}: ${v}.`, `${x.n}.`);
+  if (a.way === "find") $("#qopts").replaceChildren(); else [...$("#qopts").children].forEach((b) => { b.disabled = true; b.className = b.textContent === (x.q === "nerve" ? x.says : x.n) ? "ok" : b.textContent === got ? "no" : ""; });
   $("#qnext").hidden = false; $("#qnext").textContent = z.n + 1 < z.list.length ? "Next" : "See result";
-  if (x.f) { await openMark(MARKS.findIndex((m) => m.n === x.n)); } else if (a.way === "find") { if (x.m) { selectMark(x.i, 1); lookMark(x.i, 1); } else { select(x.i); look(boxOf([x.it]), null, 1.8); } } else if (x.m) selectMark(x.i, 1);
+  if (x.q && x.q !== "nerve") { await withBranches(x.it); select(x.i); look(boxOf([x.it]), [-1, 0.03, 0.5], 1.8); } else if (x.f) { await openMark(MARKS.findIndex((m) => m.n === x.n)); } else if (a.way === "find") { if (x.m) { selectMark(x.i, 1); lookMark(x.i, 1); } else { select(x.i); look(boxOf([x.it]), null, 1.8); } } else if (x.m) selectMark(x.i, 1);
 }
 $("#qnext").onclick = () => nextQ(); $("#qx").onclick = () => endQuiz();
 function quizEnd() {
   const z = quiz; z.ask = null; z.over = true; document.body.classList.remove("asking"); closeMarks(); reset(); $("#qcount").textContent = "Result"; $("#qscore").textContent = ""; $("#qtext").textContent = `${z.right} of ${z.list.length} correct`; $("#qnext").hidden = true; $("#qnote").hidden = !z.wrong.length; $("#qnote").textContent = "To review. Tap one to see it:";
   const again = el("button", { textContent: "New quiz", className: "main" }); again.onclick = () => startQuiz(qTopic === "miss" && !pool("miss").length ? shuffle(pool("marks")).slice(0, 10) : null); const re = el("button", { textContent: "Repeat the missed ones" }); re.onclick = () => startQuiz(shuffle([...z.wrong]));
-  $("#qopts").replaceChildren(...z.wrong.map((x) => { const b = el("button", { textContent: x.n }); b.onclick = () => endQuiz(() => openKey(x.f ? "m|" + x.n : x.key)); return b; }), ...(z.wrong.length ? [re] : []), again);
+  $("#qopts").replaceChildren(...z.wrong.map((x) => { const b = el("button", { textContent: x.n }); b.onclick = () => endQuiz(() => openKey(x.f ? "m|" + x.n : x.q ? "s|muscles|" + x.n : x.key)); return b; }), ...(z.wrong.length ? [re] : []), again);
 }
 
 /* ---------- phone and tablet: back button, home screen, offline ---------- */
@@ -751,7 +772,7 @@ const OVER = ["muscles", "senses", "arteries", "veins", "nerves"], sweep = new T
 const bare = (it) => it.k === "teeth" || (it.k === "bones" && (/Bones of cranium|Hyoid|skull|ertebra|Atlas|Axis/i.test(it.g + it.n) || it.n === "Mandible")), dressed = (it) => OVER.includes(it.k) && it.s === "R" && !/^(Platysma|Trapezius|Deltoid|Pectoral)/i.test(it.n) && !/Subclavian|Brachio|Aort/i.test(it.n);
 const clipOver = (on) => OVER.forEach((k) => { if (L[k]) { L[k].solid.material.clippingPlanes = on ? [sweep] : null; } });
 async function home() {
-  if (ink) setInk(false); await endModes(); if (quiz) await endQuiz(); sheet(null); closeMarks(); select(-1); setCut(null); setColors(false); lmAll = false; chapter = null; $("#chip").hidden = true; intro = 1; sweepAt = 0; turn = 0; touched = 0; sweep.constant = -1.8; document.body.classList.add("home"); $("#home").classList.remove("out"); $("#home").hidden = false;
+  P?.setScope(false); if (ink) setInk(false); await endModes(); if (quiz) await endQuiz(); sheet(null); closeMarks(); select(-1); setCut(null); setColors(false); lmAll = false; chapter = null; $("#chip").hidden = true; intro = 1; sweepAt = 0; turn = 0; touched = 0; sweep.constant = -1.8; document.body.classList.add("home"); $("#home").classList.remove("out"); $("#home").hidden = false;
   const r = db.get("last", "") || db.get("recent", [])[0], b = $("#resume"); b.hidden = !r; if (r) { b.textContent = "Continue with " + keyName(r); b.onclick = () => enter(() => openKey(r)); }
   await apply((it) => (bare(it) ? VIS : HIDE)); look(new THREE.Box3(new THREE.Vector3(-0.075, 1.475, -0.05), new THREE.Vector3(0.075, 1.72, 0.12)), [-0.4, 0.04, 1], wide() ? 0.98 : 1.02); $("#home").classList.add("ready"); $("#entert").textContent = "Explore the model"; ["#enter", "#hbook", "#hquiz", "#htrip", "#hjaw"].forEach((q) => ($(q).disabled = false));
   if (navigator.connection && navigator.connection.saveData) return; try { for (const k of OVER) { if (!L[k]) await load(k); if (!intro) return; } } catch { return; } clipOver(true); if (calm.matches) sweep.constant = -1.3; await apply((it) => (bare(it) || dressed(it) ? VIS : HIDE), true); if (intro) sweepAt = performance.now() + 250;
@@ -773,11 +794,13 @@ function covered() { if (intro) return wide() ? 0 : $("#hpane").offsetHeight - 3
 function coveredX() { if (!wide()) return 0; if (intro) return $("#hpane").getBoundingClientRect().right * 0.96; const p = openPanel(); return p ? p.getBoundingClientRect().right : canvas.clientHeight >= 560 ? 96 : 0; }
 function shift() { const w = canvas.clientWidth, h = canvas.clientHeight, y = covered() / 2, x = -coveredX() / 2; if (Math.abs(y - off) < 0.5 && Math.abs(x - offX) < 0.5) return; off += (y - off) * 0.25; offX += (x - offX) * 0.25; cam.setViewOffset(w, h, offX, off, w, h); dirty = true; }
 function placeTag() { if (mark < 0) return; const s = shown.find((q) => q.i === mark && q.s === markSide); if (!s) return; const near = (a, b) => (cam.position.distanceTo(b) < cam.position.distanceTo(a) ? b : a), one = MARKS[mark].p.length === 1, p = (one ? s.pts.reduce(near) : s.pts[s.pts.length >> 1]).clone(); p.project(cam); if (!one) p.y = Math.min(0.72, Math.max(...s.o.children.flatMap((x) => { const a = x.geometry.attributes.position, r = []; for (let k = 0; k < a.count; k += 21) r.push(new THREE.Vector3().fromBufferAttribute(a, k).project(cam).y); return r; }))); const w = canvas.clientWidth, h = canvas.clientHeight, t = $("#tag"), tw = t.offsetWidth; t.style.transform = `translate(${Math.min(w - tw - 8, Math.max(8, ((p.x + 1) / 2) * w - tw / 2))}px, ${((1 - p.y) / 2) * h - 58}px)`; }
+let named = true; // are the names on the model where they belong
 function frame() {
   requestAnimationFrame(frame); if (ink) { if (dirty) { dirty = false; if (shown.length) { scaleMarks(); placeTag(); } paintScene(); } else rest(); return; } if (intro) introFrame(performance.now()); if (jaw) jawFrame(performance.now()); if (fol) folFrame(performance.now()); shift(); // while drawing, the view stands still
   if (fly) { fly.t = Math.min(1, fly.t + 1 / 28); const e = 1 - (1 - fly.t) ** 3; ctl.target.lerpVectors(fly.t0, fly.t1, e); const a = fly.p0.clone().sub(fly.t0), b = fly.p1.clone().sub(fly.t1), v = a.clone().normalize().lerp(b.clone().normalize(), e); if (v.lengthSq() < 1e-4) v.set(0, 0, 1); cam.position.copy(ctl.target).addScaledVector(v.normalize(), a.length() + (b.length() - a.length()) * e); if (fly.t === 1) fly = null; dirty = true; }
-  ctl.update(); if (dirty) { if (settling) settling = false; else { stale = true; moved = performance.now(); } } else if (stale && performance.now() - moved > 130) { settle(); seeVias(); } if (dirty) { dirty = false; document.body.classList.toggle("has-marks", !!(bone || lmAll)); if (shown.length) { scaleMarks(); placeTag(); } if (vias.length) placeVias(); paintScene(); } else if (performance.now() - moved > 110) rest();
+  ctl.update(); if (dirty) { P?.moving(); named = false; } else if (!named && performance.now() - moved > 180) { named = true; P?.resting(); } if (dirty) { if (settling) settling = false; else { stale = true; moved = performance.now(); } } else if (stale && performance.now() - moved > 130) { settle(); seeVias(); } if (dirty) { dirty = false; document.body.classList.toggle("has-marks", !!(bone || lmAll)); if (shown.length) { scaleMarks(); placeTag(); } if (vias.length) placeVias(); paintScene(); } else if (performance.now() - moved > 110) rest();
 }
+P = plus({ $, el, db, toast, sheet, norm, INFO, L, VIS, GHOST, HIDE, renderer, scene, cam, ctl, canvas, studio, items: () => items, st: () => st, apply, select, goTo, closeMarks, setCut, level: (v) => { level(v); placeCap(); }, cut: () => cut, covered, coveredX, still: () => { fly = null; }, dirty: () => (dirty = true), away: () => !!(intro || quiz || jaw || fol || ink) });
 (async () => {
   try {
     meta = JSON.parse(HN.text(await bin("meta"))); items = meta.items; st = new Uint8Array(items.length).fill(HIDE);

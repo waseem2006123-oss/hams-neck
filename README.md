@@ -10,11 +10,15 @@ Free 3D anatomy of the head and neck. It opens in the browser, needs no account,
 ## What you can do in it
 
 - Show or hide bones, teeth, muscles, nerves, arteries, veins and the other layers, and tap any structure or landmark for its name and notes
+- Take the head apart with one slider, from the skin down to the bone, and put it back
+- Put names on the model, write your own notes, and save views with their angle and cut
+- Turn on a light that follows you into the mouth, the nose, the orbit and the skull
 - Follow a nerve or a vessel along its course
 - See the openings of the skull and what passes through each one
 - Cut the model (sagittal, coronal, axial), hide a side, or open the skull and look inside
 - Move the jaw and see which muscle does it
-- Study by chapter, test yourself with a quiz, and draw on the view
+- Look up the origin, insertion, nerve and action of every muscle in one table
+- Study by chapter, test yourself with a quiz (mistakes come back after 1, 3 and 7 days), and draw on the view
 
 ## Run it on your computer
 
@@ -59,7 +63,8 @@ Do not edit the `site` folder by hand: the build writes it.
 | `book.js` | Chapters and foramina |
 | `pages.json` | Which structures and landmarks each book page names |
 | `marks.json` | Landmarks: position, shape, page, what passes |
-| `info.js` | Study notes |
+| `plus.js` | Taking layers off, names on the model, light inside, saved views, own notes, muscle table |
+| `info.js`, `notes.js` | Study notes |
 | `via.js` | Which opening of the skull each nerve and vessel goes through |
 | `course.js` | The middle line of a nerve or vessel, for "Follow a nerve" |
 | `skin.js` | Colours and surface of bone, muscle and the rest |
@@ -74,6 +79,8 @@ Do not edit the `site` folder by hand: the build writes it.
 | `extra.mjs` | Vessels, nerves and other structures added by hand |
 | `fix.mjs`, `carve.mjs` | Build the model from `base`, cut foramina and grooves |
 | `inner*.mjs`, `inside.mjs` | The inside of the skull |
+| `order.mjs` | Puts every nerve and vessel on the right side of every muscle. The rules are written at its top. `node order.mjs --check` lists what is still out of place |
+| `near.mjs` | Fast distance and ray tests for `order.mjs` |
 | `smooth.mjs`, `fibre.mjs`, `jaw.mjs` | Rounder surfaces, muscle fibres, jaw movement |
 | `land.mjs` | Makes `marks.json` from zero and overwrites it. For small changes edit `marks.json` itself |
 

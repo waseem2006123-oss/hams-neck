@@ -11,11 +11,12 @@ const SPLIT = {
   "nerves|Trigeminal nerve (V)": () => null, "nerves|Ophthalmic nerve": () => null, "nerves|Maxillary nerve": () => null, "nerves|Motor root of trigeminal nerve": () => null, "nerves|Sensory root of trigeminal nerve": () => null,
   "nerves|Inferior alveolar nerve": (c, p) => (c === 1 || (c > 1 && p[0] > -19.2) ? ["Incisive nerve", IA] : c > 1 ? ["Inferior dental branches", IA] : same),
   "nerves|Facial nerve (VII)": (c, p) => ({ 0: p[1] < 1555.8 && p[2] > 66.6 ? null : p[2] > 72 ? ["Zygomatic branches of facial nerve", F7] : p[0] > -42.4 && p[0] < -16.2 && p[1] > 1577 ? null : same, 1: ["Temporal branch of facial nerve", F7], 2: ["Buccal branches of facial nerve", F7], 3: ["Cervical branch of facial nerve", F7], 4: ["Temporal branch of facial nerve", F7], 5: null, 6: ["Zygomatic branches of facial nerve", F7], 7: null, 8: ["Buccal branches of facial nerve", F7], 9: null, 10: null })[c],
-  "nerves|Vagus nerve (X)": (c) => (c === 1 ? ["Pharyngeal branch of vagus nerve", "Vagus nerve (X)"] : c === 5 ? ["Cardiac branch of vagus nerve", "Vagus nerve (X)"] : same),
-  "nerves|Glossopharyngeal nerve (IX)": (c, p) => (c === 1 ? ["Lingual branch of glossopharyngeal nerve", "Glossopharyngeal nerve (IX)"] : c === 0 && p[1] < 1514 ? ["Carotid sinus branch of glossopharyngeal nerve", "Glossopharyngeal nerve (IX)"] : same),
+  "nerves|Vagus nerve (X)": (c, p) => (c === 1 || c === 5 || p[1] < 1559 ? null : same),
+  "nerves|Glossopharyngeal nerve (IX)": (c, p) => (c === 1 || p[1] < 1555 ? null : same),
   "nerves|Accessory nerve (XI)": () => ["Accessory nerve (XI)", "Cranial nerves"], "nerves|Chorda tympani": () => null, "nerves|Choroid plexus": () => ["Choroid plexus", "Brain", "brain"],
   "nerves|Hypoglossal nerve (XII)": (c, p) => (c === 0 && (p[1] > 1524.9 && p[2] > 47 && p[2] < 84.6 || p[2] > 40.4 && p[0] < -17.6 && p[1] > 1540) || c === 1 && p[2] < 85 ? null : same),
   "nerves|Vestibulocochlear nerve (VIII)": (c, p) => (p[0] < -15.4 ? null : same), "nerves|Cochlear nerve": () => null, "nerves|Vestibular nerve": () => null, "nerves|Meningeal branch of maxillary nerve": () => null,
+  "nerves|Sympathetic trunk": () => null, "nerves|Ganglia of sympathetic trunk": () => null, "veins|Lingual vein": () => null, "arteries|Inferior thyroid artery": () => null, "arteries|Ascending pharyngeal artery": () => null, "arteries|External carotid artery": (c, p) => (p[1] > 1508 && p[1] < 1556 ? null : same), "arteries|Facial artery": (c, p) => (p[2] < 86 ? null : same), "nerves|Roots of brachial plexus": (c) => (c < 5 ? null : ["Cervical plexus", "Cervical nerves"]), "nerves|Superior trunk of brachial plexus": () => null, "arteries|Deep cervical artery": () => null, "arteries|Transverse cervical artery": (c, p) => (p[1] < 1438 && p[0] > -56 ? null : same),
   "arteries|Maxillary artery": () => null, "arteries|Infra-orbital artery": () => null,
   "arteries|Posterior superior alveolar artery": () => null, "arteries|Artery of pterygoid canal": () => null, "arteries|Middle meningeal artery": () => null, "arteries|Accessory branch of middle meningeal artery": () => null, "arteries|Mental branch of inferior alveolar artery": () => null, 
   "arteries|Descending palatine artery": (c, p) => (p[1] > 1566 ? null : same), "arteries|Posterior septal branches of sphenopalatine artery": (c, p) => (p[0] < -4.5 ? null : ["Posterior septal branches of sphenopalatine artery", "Sphenopalatine artery"]), "arteries|Posterior lateral nasal branches of sphenopalatine artery": () => ["Posterior lateral nasal branches of sphenopalatine artery", "Sphenopalatine artery"],
@@ -24,7 +25,7 @@ const SPLIT = {
   "veins|Posterior auricular vein": (c, p) => (p[1] < 1568 ? null : same),
   "veins|Maxillary veins": (c, p) => (p[2] > 91 ? ["Deep facial vein", "Facial vein"] : same),
 };
-const GROUP = { "Vertebral artery": "Subclavian artery", "Anterior division of mandibular nerve": "Mandibular nerve", "Posterior division of mandibular nerve": "Mandibular nerve" };
+const GROUP = { "External jugular vein": "Subclavian vein", "Vertebral vein": "Brachiocephalic vein", "Vertebral artery": "Subclavian artery", "Anterior division of mandibular nerve": "Mandibular nerve", "Posterior division of mandibular nerve": "Mandibular nerve" };
 
 // The model has the palatine tonsil lateral to the pterygoids; the book (p. 129) puts it between palatoglossus and palatopharyngeus
 const MOVE = { "organs|Palatine tonsil": [0.0115, -0.0165, -0.005] };
@@ -79,7 +80,7 @@ for (const [key, from, to, R] of RELAY) for (const o of parts.values()) { if (o.
 for (const x of list) {
   if (x.copy) { for (const s of ["R", "L"]) { const it = { n: x.n, la: "", g: x.g, s, k: x.k, col: COL[x.k], x: 1 }, m = s === "L" ? -1 : 1; let c = 0; for (const p of [...parts.values()]) if (p.it.s === s && x.copy.includes(p.it.k + "|" + p.it.n)) for (const t of p.tris) { c++; put(it, t.map((v) => ({ p: [v.p[0] + (x.d[0] * m) / 1000, v.p[1] + x.d[1] / 1000, v.p[2] + x.d[2] / 1000], n: v.n }))); } if (!c) throw new Error("nothing to copy for " + x.n); } continue; }
   const make = (f) => (x.blob ? ball(x.blob) : x.paths.flatMap((p) => tube(p, f === 1 ? x.r : x.r * f, x.k !== "veins" || p.length > 5, x.flat, x.rad ? 14 : x.k === "muscles" || x.k === "brain" ? 10 : 7, x.rad && x.rad.map((v) => v * f)))), tris = make(1), left = x.lr ? make(x.lr) : tris; // lr: how thick the left one is
-  for (const s of x.mid ? [""] : ["R", "L"]) { const it = { n: x.n, la: "", g: s === "L" ? x.g.replace("Right common", "Left common") : x.g, s, k: x.k, col: x.col || COL[x.k], x: 1 }, m = s === "L" ? -1 : 1;
+  for (const s of x.mid ? [""] : x.only ? [x.only] : ["R", "L"]) { const it = { n: x.n, la: "", g: s === "L" ? x.g.replace("Right common", "Left common") : x.g, s, k: x.k, col: x.col || COL[x.k], x: 1 }, m = s === "L" ? -1 : 1;
     (m < 0 ? left : tris).forEach((t) => put(it, (m < 0 ? [t[0], t[2], t[1]] : t).map((v) => ({ p: [(v.p[0] * m) / 1000, v.p[1] / 1000, v.p[2] / 1000], n: [v.n[0] * m, v.n[1], v.n[2]].map((a) => Math.round(a * 127)) })))); }
 }
 // ---------- holes and grooves ----------

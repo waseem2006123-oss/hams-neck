@@ -2,7 +2,9 @@
 const M = (O, I, N, A) => [["Origin", O], ["Insertion", I], ["Nerve", N], ["Action", A]];
 const masseter = (o, a) => M(o, "Lateral surface of ramus of mandible", "Anterior division of mandibular nerve (V3)", a);
 const latPt = (o, i) => M(o, i, "Nerve to lateral pterygoid (V3)", "Protrudes and depresses the mandible, moves it to the opposite side");
+import { NOTES } from "./notes.js";
 export const INFO = {
+  ...NOTES, // what follows here goes before it
   "Superficial part of masseter": masseter("Lower border of zygomatic arch", "Protrudes the mandible, helps elevate it"), "Deep part of masseter": masseter("Deep surface of zygomatic arch", "Elevates the mandible"),
   "Temporalis muscle": M("Temporal fossa and temporal fascia", "Tip and medial surface of coronoid process, anterior border of ramus", "Deep temporal nerves (V3)", "Anterior fibers elevate the mandible, posterior fibers retract it"),
   "Superior head of lateral pterygoid muscle": latPt("Infratemporal surface and crest of greater wing of sphenoid", "Articular disc and capsule of TMJ, pterygoid fovea"),
