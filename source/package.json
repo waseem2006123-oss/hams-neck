@@ -6,10 +6,14 @@
     "postinstall": "node unpack.mjs",
     "build": "node build.mjs ../Hams-Neck.html",
     "start": "esbuild --servedir=../site --serve=8123",
+    "local": "node count/local.mjs 8124",
+    "test": "node count/test.mjs",
     "model": "node model.mjs ../Hams-Neck.html",
+    "lines": "node lines.mjs && node build.mjs ../Hams-Neck.html",
     "inside": "node inner.build.mjs && node marks.inner.mjs"
   },
   "devDependencies": {
-    "esbuild": "0.28.1"
+    "esbuild": "0.28.1",
+    "meshoptimizer": "1.3.0"
   }
 }

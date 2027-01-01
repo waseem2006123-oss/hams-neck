@@ -1,5 +1,6 @@
 // The look of every tissue: bone, muscle and tendon, vessels, nerves, glands, enamel. All worked out in the shaders, no picture files.
 import * as THREE from "three";
+import { N } from "./noise.js";
 const TINT = { bones: "#e6dac2", teeth: "#f5eedd", muscles: "#b94a36", arteries: "#a81f1c", veins: "#426092", nerves: "#e9d07e", fascia: "#d3cfb9", joints: "#e3ddcd", lymph: "#a9a565", skin: "#d3aa90" };
 // the few that do not have the colour of their layer
 const OWN = [[/cartilage|Epiglottis/, "#e1decf"], [/^(Sinus|Maxillary sinus)|sinus of|cells of/, "#d9c2b2"], [/disc C|Articular disc/, "#cddad6"], [/Nucleus pulposus/, "#dfe6e2"], [/gangli(on|a)/i, "#d9a24a"], [/Parotid gland|parotid gland/, "#d6a486"], [/Submandibular gland|Sublingual gland|Lacrimal gland/, "#cf9a80"], [/Thyroid gland/, "#a8493c"], [/arathyroid gland/, "#c98a4e"], [/duct|canaliculus|Lacrimal sac/, "#d8c3a4"], [/pad of fat/, "#e8c878"], [/Gingiva/, "#d58b82"], [/^Tongue/, "#c77670"], [/palate|Uvula|tonsil/, "#cf7d74"], [/pharynx|Esophagus|Mucosa/, "#c98478"], [/Trachea/, "#d3cfc6"], [/^Sclera|segment of eyeball/, "#efeae0"], [/^Iris/, "#6b4a2c"], [/^Cornea|^Anterior chamber/, "#dfe6e4"], [/^Lens/, "#e8ecec"], [/^(Retina|Vitreous)/, "#c9836e"], [/^Lacrimal/, "#d8c3a4"], [/tympani|vestibuli|semicircular|bony limb|^Vestibule|^Auditory tube/, "#e2d3bd"], [/^Tympanic/, "#d9cdbf"], [/^Suspensory|^Zonular/, "#ddd8cc"], [/^Hairs of eyebrow|^Eyelashes/, "#35261b"], [/^Eyebrow/, "#8d6a53"]];
@@ -7,23 +8,17 @@ const shade = (name) => { let h = 7; for (const c of name) h = (h * 31 + c.charC
 const pale = (hex) => ((parseInt(hex.slice(1), 16) >> 8) & 255) > 150;
 const WARM = new THREE.Color("#dcae9f");
 export function colorOf(it, out) {
-  const own = it.k !== "attach" && it.k !== "brain" && it.k !== "arteries" && it.k !== "veins" && OWN.find(([r]) => r.test(it.n)), d = shade(it.n);
-  out.set(own ? own[1] : it.k === "muscles" && pale(it.col) ? "#d3cfb9" : TINT[it.k] || it.col); if (it.k === "brain" && /^#[b-f][0-9a-f][89a-c][0-9a-f][89a-c]/.test(it.col)) out.lerp(WARM, 0.6);
+  const own = it.k !== "attach" && it.k !== "brain" && it.k !== "arteries" && it.k !== "veins" && it.k !== "spaces" && it.k !== "areas" && !(it.z && it.k === "fascia") && OWN.find(([r]) => r.test(it.n)), d = shade(it.n);
+  out.set(own ? own[1] : it.k === "muscles" && pale(it.col) ? "#d3cfb9" : it.z && it.k === "fascia" ? it.col : TINT[it.k] || it.col); if (it.k === "brain" && /^#[b-f][0-9a-f][89a-c][0-9a-f][89a-c]/.test(it.col)) out.lerp(WARM, 0.6);
   if (it.k === "muscles") out.offsetHSL(d * 0.004, d * 0.03, d * 0.018); else if (it.k === "bones" || it.k === "joints" || it.k === "organs") out.multiplyScalar(1 + d * 0.05); return out;
 }
-// one small block of noise, read at many sizes: r soft clouds, g fine grain, b lobules (0 in the grooves), a long clouds
-let block = null;
-function noise() {
-  if (block) return block; const N = 64, D = new Uint8Array(N * N * N * 4), hash = (x, y, z, s) => { let h = (x * 374761393 + y * 668265263 + z * 1274126177 + s * 974634721) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-  const value = (c, s) => { const G = new Float32Array(c * c * c), step = c / N; for (let z = 0, i = 0; z < c; z++) for (let y = 0; y < c; y++) for (let x = 0; x < c; x++) G[i++] = hash(x, y, z, s); const lo = new Int32Array(N), hi = new Int32Array(N), f = new Float32Array(N); for (let i = 0; i < N; i++) { const t = i * step, a = Math.floor(t), g = t - a; lo[i] = a; hi[i] = (a + 1) % c; f[i] = g * g * (3 - 2 * g); }
-    const o = new Float32Array(N * N * N); let i = 0; for (let z = 0; z < N; z++) for (let y = 0; y < N; y++) { const a = (lo[z] * c + lo[y]) * c, b = (lo[z] * c + hi[y]) * c, d = (hi[z] * c + lo[y]) * c, e = (hi[z] * c + hi[y]) * c, fy = f[y], fz = f[z]; for (let x = 0; x < N; x++) { const l = lo[x], h = hi[x], fx = f[x], m = (q) => G[q + l] + (G[q + h] - G[q + l]) * fx, p = m(a) + (m(b) - m(a)) * fy, r = m(d) + (m(e) - m(d)) * fy; o[i++] = p + (r - p) * fz; } } return o; };
-  const a = value(16, 1), b = value(32, 2), c = value(8, 3), M = 8, pts = []; for (let z = 0; z < M; z++) for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) pts.push(hash(x, y, z, 7), hash(x, y, z, 8), hash(x, y, z, 9));
-  let i = 0; for (let z = 0; z < N; z++) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++, i++) { const px = (x / N) * M, py = (y / N) * M, pz = (z / N) * M, cx = px | 0, cy = py | 0, cz = pz | 0; let d1 = 9, d2 = 9; for (let k = -1; k <= 1; k++) for (let j = -1; j <= 1; j++) for (let l = -1; l <= 1; l++) { const q = (((cz + k + M) % M) * M * M + ((cy + j + M) % M) * M + ((cx + l + M) % M)) * 3, X = cx + l + pts[q] - px, Y = cy + j + pts[q + 1] - py, Z = cz + k + pts[q + 2] - pz, d = X * X + Y * Y + Z * Z; if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
-    D[i * 4] = (a[i] * 0.68 + b[i] * 0.32) * 255; D[i * 4 + 1] = hash(x, y, z, 5) * 150 + b[i] * 105; D[i * 4 + 2] = Math.min(1, (Math.sqrt(d2) - Math.sqrt(d1)) * 1.25) * 255; D[i * 4 + 3] = (c[i] * 0.6 + a[i] * 0.4) * 255; }
-  block = new THREE.Data3DTexture(D, N, N, N); Object.assign(block, { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, wrapR: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, unpackAlignment: 1 }); block.needsUpdate = true; return block;
-}
+// the block of noise is worked out beside the page (worker.js), because it is slow on an old phone
+// The texture is there from the start, so the shaders can be made ready while the model is still on its way
+export const block = new THREE.Data3DTexture(null, N, N, N); Object.assign(block, { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, wrapR: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, unpackAlignment: 1 });
+export function setNoise(D) { block.image.data = D; block.needsUpdate = true; }
+const noise = () => block;
 // Each piece of code sets the colour, hgt (relief in metres) and rgh (how rough). vP is the place in metres.
-const CODE = {
+export const CODE = {
   // ivory with soft warm clouds and a fine grain; no dots that could pass for openings
   bones: `vec4 n1=texture(nz,vP*4.2),n2=texture(nz,vP*19.),n3=texture(nz,vP*88.); float m=n1.a*.6+n2.r*.4; diffuseColor.rgb*=mix(vec3(1.07,1.06,1.045),vec3(.9,.835,.74),smoothstep(.36,.7,m)); diffuseColor.rgb*=.955+.09*n3.r; hgt=n2.r*.00026+n3.r*.00007; rgh=.5+.22*m;`,
   teeth: `vec4 n1=texture(nz,vP*24.),n2=texture(nz,vP*vec3(160.,22.,160.)); diffuseColor.rgb*=mix(vec3(1.05),vec3(.95,.92,.84),n1.r); hgt=n2.r*.00002; rgh=.16+.1*n1.r;`,
@@ -47,7 +42,7 @@ const CODE = {
 const BUMP = `{ vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition),r1=cross(dy,normal),r2=cross(normal,dx); float det=dot(dx,r1)*faceDirection; vec3 g=sign(det)*(dFdx(hgt)*r1+dFdy(hgt)*r2); normal=normalize(abs(det)*normal-g); }`;
 // light that enters the tissue and comes out red at the edge of the shadow
 export const eye = { value: 1 }, thread = { value: 2.2 }; // is the iris in sight; how many pixels wide a muscle thread is drawn
-const WRAP = { muscles: "vec3(.10,.03,.016)", organs: "vec3(.15,.045,.03)", skin: "vec3(.17,.05,.03)", brain: "vec3(.1,.04,.03)", bones: "vec3(.045,.03,.014)", teeth: "vec3(.05,.045,.035)" };
+export const WRAP = { muscles: "vec3(.10,.03,.016)", organs: "vec3(.15,.045,.03)", skin: "vec3(.17,.05,.03)", brain: "vec3(.1,.04,.03)", bones: "vec3(.045,.03,.014)", teeth: "vec3(.05,.045,.035)" };
 // the noise block read along smooth curves: close to a gland its small cubes would show
 const CUBIC = ` vec4 nx(vec3 p,float s,float px){ float l=log2(px*s*64.); if(l>.6) return textureLod(nz,p*s,l); vec3 x=p*s*64.-.5,i=floor(x),f=x-i,g=1.-f,w0=g*g*g/6.,w1=(4.-6.*f*f+3.*f*f*f)/6.,w3=f*f*f/6.,w2=1.-w0-w1-w3,a=w0+w1,b=w2+w3,lo=(i-.5+w1/a)/64.,hi=(i+1.5+w3/b)/64.; #define T3(X,Y,Z) textureLod(nz,vec3(X,Y,Z),0.)
  return mix(mix(mix(T3(hi.x,hi.y,hi.z),T3(lo.x,hi.y,hi.z),a.x),mix(T3(hi.x,lo.y,hi.z),T3(lo.x,lo.y,hi.z),a.x),a.y),mix(mix(T3(hi.x,hi.y,lo.z),T3(lo.x,hi.y,lo.z),a.x),mix(T3(hi.x,lo.y,lo.z),T3(lo.x,lo.y,lo.z),a.x),a.y),a.z); }`.replace("#define", "\n#define");
@@ -58,9 +53,7 @@ const dress = (m, k, code, fibre) => { const nz = { value: noise() }; m.onBefore
   m.customProgramCacheKey = () => k + code.length; return m; };
 export function material(k) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, envMapIntensity: { bones: 0.95, muscles: 1.35, teeth: 1.4 }[k] ?? 1.1 }), f = k === "muscles" || k === "fascia";
-  const code = f ? CODE.muscles.replace("PALE", k === "fascia" ? "0." : "1.") : k === "arteries" || k === "veins" ? CODE.tube : (CODE[k] || CODE.plain).replace("LOBE", "1."); return dress(m, k, code, f);
+  const code = f ? CODE.muscles.replace("PALE", k === "fascia" ? "0." : "1.") : k === "arteries" || k === "veins" ? CODE.tube : (CODE[k] || CODE.plain).replace("LOBE", "1."); if (k === "areas") Object.assign(m, { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }); return dress(m, k, code, f); // they lie right on the skin
 }
 // what goes with the colour of a point: tendon in muscles, lobules in glands (0 to 255)
 export const extra = (it) => (it.k === "organs" ? (/Thyroid|arathyroid|tonsil/.test(it.n) ? 80 : /gland|pad of fat/.test(it.n) ? 255 : 0) : it.k === "senses" ? (/^Cornea|^Anterior (chamber|segment)/.test(it.n) ? 64 : /^Sclera|^Posterior segment/.test(it.n) ? 128 : 255) : 255);
-// fib.bin: the fibre of every point of the muscles and fasciae
-export function readFibres(W, meta) { const out = {}; let o = 0; for (const k of ["muscles", "fascia"]) { const n = meta.layers[k].nv, F = new Float32Array(n * 4), T = new Uint8Array(n); for (let a = 0; a < 4; a++) { let p = 0; for (let v = 0; v < n; v++) { const z = W[o + v] | (W[o + n + v] << 8); p = (p + ((z >>> 1) ^ -(z & 1))) & 65535; F[v * 4 + a] = a < 3 ? meta.lo[a] + (p / 65535) * meta.span - [0, 1.55, 0.04][a] : (p - 32768) / 20000; } o += n * 2; } T.set(W.subarray(o, (o += n))); out[k] = { F: new THREE.BufferAttribute(F, 4), T }; } return out; }

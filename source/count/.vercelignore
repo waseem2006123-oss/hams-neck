@@ -1,0 +1,4 @@
+# the model as it is before the build, and the code before it is cut in parts: the app does not ask for them
+/data/*.bin
+/data/meta.json
+/app.js

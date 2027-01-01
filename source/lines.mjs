@@ -1,0 +1,7 @@
+// npm run lines: nerves, arteries and veins are put right in the finished model (site/data), about 2 minutes. Once only: a second run stops by itself.
+// redraw.mjs draws a few lines again (the hypoglossal nerve, the brachial plexus), order.mjs puts every line on the right side of every muscle and out of the others, join.mjs leads branches after their stem, redraw.mjs closes what is open
+import fs from "fs"; import os from "os"; import path from "path"; import { execFileSync } from "child_process"; import { fileURLToPath } from "url";
+const here = path.dirname(fileURLToPath(import.meta.url)), data = path.join(here, "../site/data"), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lines-")), work = path.join(tmp, "work"), raw = path.join(tmp, "raw");
+const copy = (a, b) => { fs.mkdirSync(b, { recursive: true }); for (const f of fs.readdirSync(a)) if (/\.(bin|json)$/.test(f)) fs.copyFileSync(path.join(a, f), path.join(b, f)); }, run = (f, ...a) => execFileSync(process.execPath, [path.join(here, f), ...a], { cwd: here, stdio: "inherit", env: { ...process.env, DATA: work + "/" } });
+if (JSON.parse(fs.readFileSync(path.join(data, "meta.json"))).closed) { console.log("done already"); process.exit(1); }
+copy(data, work); run("redraw.mjs", "draw"); copy(work, raw); run("order.mjs"); run("join.mjs", work, raw, "fix"); run("redraw.mjs", "close"); copy(work, data); run("jaw.mjs"); fs.rmSync(tmp, { recursive: true });

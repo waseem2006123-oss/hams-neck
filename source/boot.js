@@ -1,16 +1,18 @@
 // The first thing that runs, inside the page itself. It fetches every file, the app code too, in small parts.
 // On a weak connection a part that stands still is asked for again, the page waits while there is no connection at all,
 // and every part that came is kept on the device, so the next visit goes on from there.
+import { unzip } from "./gunzip.js";
 const LIST = __LIST, inline = window.ATLAS, $ = (q) => document.querySelector(q); // name → [mark of its content, bytes, parts]. The one-file version carries its data inside the page
-const FIRST = ["app", "meta", "bones", "teeth"], came = {}, early = {}, line = [];
+const FIRST = ["app", "meta", "env", "bones", "teeth"], came = {}, early = {}, line = [];
 let waiting = 0, heard = 0, lanes = 4, first = true;
 
 // The mark is part of the name: after an update, a page that was already open gets "not found" and never a mix of old and new
-const urls = (k) => Array.from({ length: LIST[k][2] }, (_, i) => `data/parts/${k}-${LIST[k][0]}-${i}.bin`), whole = (k) => `data/${k}.bin?v=${LIST[k][0]}`; // earlier versions kept whole files
+const urls = (k) => Array.from({ length: LIST[k][2] }, (_, i) => `data/parts/${k.replace("+", "-fine")}-${LIST[k][0]}-${i}.bin`);
 const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]); // never wait for ever, not even for the device's own storage
 const store = (async () => (inline || !window.caches ? null : within(caches.open("hn"), 4000)))().catch(() => null);
+const flag = { get on() { try { return !!localStorage.getItem("hn.kept"); } catch { return true; } }, set on(v) { try { localStorage.setItem("hn.kept", v ? 1 : ""); } catch { /* private mode */ } } }; // on a first visit nothing is kept yet, so nothing waits for the device's storage
 async function kept(u, size) {
-  try { const c = await store, r = c && (await within(c.match(u), 6000)), b = r && (await within(r.arrayBuffer(), 6000)); if (!b) return null; if (b.byteLength === size) return new Uint8Array(b); await within(c.delete(u), 2000); } catch { /* this device keeps nothing */ }
+  if (!flag.on) return null; try { const c = await store, r = c && (await within(c.match(u), 6000)), b = r && (await within(r.arrayBuffer(), 6000)); if (!b) return null; if (b.byteLength === size) return new Uint8Array(b); await within(c.delete(u), 2000); } catch { /* this device keeps nothing */ }
   return null;
 }
 
@@ -39,18 +41,17 @@ async function pull(u, n = 0, tell = () => {}, fresh = false) { // one file, giv
 const piece = (k, u, size, fresh) => again(async (n) => {
   const own = fresh ? null : await kept(u, size); if (own) { came[k] += size; return own; } // asked at every try: the device may only have been slow to answer
   const b = await pull(u, n, (m) => { came[k] += m; }, fresh || n > 1); if (b.length !== size) { came[k] -= b.length; throw new TypeError("cut short"); }
-  store.then((c) => c && c.put(u, new Response(b))).catch(() => {}); return b;
+  store.then(async (c) => { if (c) { await c.put(u, new Response(b)); if (!flag.on) flag.on = true; } }).catch(() => {}); return b;
 });
-async function unzip(parts) { const d = new DecompressionStream("gzip"), w = d.writable.getWriter(); (async () => { for (const p of parts) await w.write(p); await w.close(); })().catch(() => {}); return new Uint8Array(await new Response(d.readable).arrayBuffer()); }
-async function get(k) {
-  const [, size, n] = LIST[k]; if (inline) { came[k] = size; return unzip([Uint8Array.from(atob(inline[k]), (c) => c.charCodeAt(0))]); }
-  came[k] = 0; const old = await kept(whole(k), size); if (old) { came[k] = size; try { return await unzip([old]); } catch { came[k] = 0; } }
+const pieces = (k, fresh) => { const [, size, n] = LIST[k]; came[k] = 0; return Promise.all(urls(k).map((u, i) => lane(() => piece(k, u, Math.floor((size * (i + 1)) / n) - Math.floor((size * i) / n), fresh)))); };
+async function bin(k, use = unzip) { // use: what to do with the parts of a file; the layers of the model are unpacked beside the page (geo.js)
+  if (inline) { came[k] = LIST[k][1]; return use([Uint8Array.from(atob(inline[k]), (c) => c.charCodeAt(0))]); }
   for (let turn = 0; ; turn++) {
-    const l = urls(k), got = await Promise.all(l.map((u, i) => lane(() => piece(k, u, Math.floor((size * (i + 1)) / n) - Math.floor((size * i) / n), turn > 0))));
-    try { return await unzip(got); } catch (e) { const c = await store; if (c) await Promise.all(l.map((u) => c.delete(u))); came[k] = 0; if (turn) throw e; } // a kept part was spoiled: all of them once more
+    const p = early[k]; delete early[k]; const got = await (p || pieces(k, turn > 0));
+    try { return await use(got); } catch (e) { const c = await store; if (c) await Promise.all(urls(k).map((u) => c.delete(u))); if (turn) throw e; } // a kept part was spoiled: all of them once more
   }
 }
-const bin = (k) => { const p = early[k]; delete early[k]; return p || get(k); }, text = (b) => new TextDecoder().decode(b);
+const text = (b) => new TextDecoder().decode(b);
 
 // the bar moves from the first second, for the app code and the model together
 const all = FIRST.reduce((s, k) => s + LIST[k][1], 0); let awake = null;
@@ -62,10 +63,11 @@ const ready = () => { clearInterval(tick); first = false; $("#bootmsg").textCont
 const fail = (e, why) => { ready(); console.error(e); const b = $("#enter"); b.disabled = false; b.onclick = () => location.reload(); $("#entert").textContent = "Try again"; $("#bootmsg").textContent = why || "The model did not load. What has loaded is kept, so the next try is faster."; };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) heard = Math.min(heard, performance.now() - 9000); }); // back from another app: connections from before are often dead, so a few seconds are enough
 
-window.HN = { inline, names: Object.keys(LIST), urls, whole, store, lane, again, pull, bin, text, ready, fail };
+window.HN = { inline, names: Object.keys(LIST), urls, kb: (k) => Math.round(LIST[k][1] / 1024), store, lane, again, pull, bin, text, ready, fail };
 if (inline) came.app = LIST.app[1];
 else (async () => {
-  const old = "This browser cannot show the model. Update it, or open the page in Safari or Chrome."; if (!window.DecompressionStream) return fail(new Error("no DecompressionStream"), old);
-  FIRST.forEach((k) => { early[k] = get(k); early[k].catch(() => {}); });
-  try { const s = document.createElement("script"); s.textContent = text(await bin("app")); document.body.append(s); if (!window.__atlas) fail(new Error("the app did not start"), old); } catch (e) { fail(e); }
+  const old = "This browser cannot show the model. Update it, or open the page in Safari or Chrome."; if (!window.WebGL2RenderingContext) return fail(new Error("no WebGL 2"), old);
+  FIRST.forEach((k) => { early[k] = pieces(k, false); early[k].catch(() => {}); });
+  try { const code = await bin("app"), s = document.createElement("script"); // as a file of its own, the browser can read it beside the page
+    const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" })); await new Promise((ok) => { s.onload = ok; s.onerror = () => { const t = document.createElement("script"); t.textContent = text(code); document.body.append(t); ok(); }; s.src = url; document.body.append(s); }); URL.revokeObjectURL(url); if (!window.__atlas) fail(new Error("the app did not start"), old); } catch (e) { fail(e); }
 })();
