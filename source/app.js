@@ -6,7 +6,7 @@ import { MORE, SRC, EXTRA, NICK } from "./more.js";
 import { plus } from "./plus.js";
 import MARKS from "./marks.json";
 import PG from "./pages.json";
-import { material, colorOf, extra, setNoise, eye, thread, pore } from "./skin.js";
+import { material, colorOf, extra, setNoise, eye, thread, pore, step } from "./skin.js";
 import { makeStudio } from "./studio.js";
 import { job, fill, CHUNK } from "./geo.js";
 import { readEnv } from "./room.js";
@@ -35,24 +35,25 @@ let meta, items, st, L = {}, sel = -1, undo = [], dirty = true, P = null; // P: 
 const canvas = $("canvas"), scene = new THREE.Scene();
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: "high-performance" });
 /* ---------- how much this device can hold ---------- */
-// Level 0 does everything, also while the model moves. Each further level does less while it moves; the still picture is always the full one.
-// quick: the simple surfaces of light-shader.js, smooth: samples per point, shadow: with shadows, scale: size of the moving picture, open: rounds for the dark where parts meet, rest: pictures averaged into the still one
-const LEVELS = [{ smooth: devicePixelRatio > 1.4 ? 2 : 4, shadow: 1, scale: 1, open: 2, rest: 20 }, { smooth: 0, shadow: 1, scale: 1, open: 2, rest: 16 }, { smooth: 0, shadow: 0, quick: 1, scale: 0.9, open: 2, rest: 12 }, { smooth: 0, shadow: 0, quick: 1, scale: 0.75, open: 1, rest: 8 }, { smooth: 0, shadow: 0, quick: 1, scale: 0.55, open: 1, rest: 6 }];
+// The moving picture has the same surfaces, light and shadows as the still one at every level but the last; it is put together from many pictures (studio.js, FLOW).
+// Each further level draws fewer points per picture. quick: the simple surfaces of light-shader.js, only for devices that cannot do it otherwise.
+// scale: points per picture, open: rounds for the dark where parts meet, rest: pictures averaged into the still one
+const LEVELS = [{ scale: 1, open: 2, rest: 20 }, { scale: 0.8, open: 2, rest: 16 }, { scale: 0.66, open: 2, rest: 12 }, { scale: 0.5, open: 1, rest: 8 }, { quick: 1, scale: 0.6, open: 1, rest: 6 }];
 const card = (() => { try { const g = renderer.getContext(), x = g.getExtension("WEBGL_debug_renderer_info"); return String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)); } catch { return ""; } })(), touch = matchMedia("(pointer: coarse)").matches, room = navigator.deviceMemory || 4;
 const speed = (() => { // the first guess; after that the pictures themselves are timed, and the level that ran well is kept for the next visit
   let s = {}; try { s = JSON.parse(localStorage.getItem("hn.speed")) || {}; } catch { /* private mode */ } const old = /Mali-(4|T|G31|G5[0-2])|Adreno \(TM\) ([34]\d\d|50\d|51\d|61[0-2])\b|PowerVR|SwiftShader|llvmpipe|Basic Render/i.test(card) || room <= 2;
-  return { want: s.want || "auto", lvl: Number.isInteger(s.lvl) ? s.lvl : old ? 3 : touch || room <= 4 ? 2 : 0, floor: s.floor || 0, ema: 0, n: 0, last: 0, good: 0, limit: 29, from: -1, run: false, busy: 0, resize: false }; })();
+  return { want: s.want || "auto", lvl: Number.isInteger(s.lvl) ? s.lvl : old ? 4 : touch || room <= 4 ? 2 : 0, floor: s.floor || 0, ema: 0, n: 0, last: 0, good: 0, limit: 29, from: -1, run: false, busy: 0, resize: false }; })();
 const tier = () => (speed.want === "smooth" ? Math.max(3, speed.lvl) : speed.want === "fine" ? Math.min(1, speed.lvl) : speed.lvl), keepSpeed = () => { try { localStorage.setItem("hn.speed", JSON.stringify({ want: speed.want, lvl: speed.lvl, floor: speed.floor })); } catch { /* private mode */ } };
 const fineOK = () => speed.want === "fine" || (speed.want === "auto" && speed.lvl < 3 && room >= 4 && !(navigator.connection && (navigator.connection.saveData || /2g/.test(navigator.connection.effectiveType || "")))); // may the fine parts of the model come
 function pace(now) { // called for every moving picture: up a level when it is slow, and one back down when it has long been quick
-  const s = speed, dt = now - s.last, was = tier() > 2, to = (l) => { s.lvl = l; s.n = s.good = 0; keepSpeed(); if (LEVELS[tier()].quick) for (const k in L) warmLite(k); }; s.last = now; if (!s.run) { s.run = true; return; } s.n++; s.ema = s.n < 3 ? dt : s.ema + (dt - s.ema) * 0.18; if (s.n < 9) return;
-  if (s.ema > s.limit) { s.good = 0; if (s.busy && s.ema < 60) return; if (s.lvl < LEVELS.length - 1) { if (s.from < 0) s.from = s.lvl; if (s.tried) { s.floor = s.lvl + 1; s.tried = false; } to(Math.min(LEVELS.length - 1, s.lvl + (s.ema > 65 ? 2 : 1))); }
+  const s = speed, dt = now - s.last, was = tier() > 3, to = (l) => { s.lvl = l; s.n = s.good = 0; keepSpeed(); if (LEVELS[tier()].quick) for (const k in L) warmLite(k); }; s.last = now; if (!s.run) { s.run = true; return; } s.n++; s.ema = s.n < 3 ? dt : s.ema + (dt - s.ema) * 0.18; if (s.n < 9) return;
+  if (s.ema > s.limit) { s.good = 0; if (s.busy && s.ema < 60) return; if (s.lvl < 3 || (s.lvl === 3 && s.ema > 50 && s.n > 20)) { /* the last level looks plainer: only for a device that cannot do without */ if (s.from < 0) s.from = s.lvl; if (s.tried) { s.floor = s.lvl + 1; s.tried = false; } to(s.lvl < 3 ? Math.min(3, s.lvl + (s.ema > 65 ? 2 : 1)) : 4); }
     else if (s.from >= 0 && s.ema < 36 && s.n > 24) { s.limit = 45; to(s.from); } } // nothing helped: the device itself holds every picture back to 30 a second (low power mode)
   else if (s.ema < 19) { s.from = -1; if (++s.good > 240 && s.lvl > s.floor && !s.busy) { s.tried = true; to(s.lvl - 1); } } else s.good = 0;
-  if (was !== tier() > 2) s.resize = true; lean();
+  if (was !== tier() > 3) s.resize = true; lean();
 }
 const lean = () => document.body.classList.toggle("lean", tier() > 1); // no blurred glass over a moving picture on a weak device
-const ratio = (w, h) => Math.max(1, Math.min(devicePixelRatio, tier() > 2 ? 1.5 : 1.8, Math.sqrt((tier() > 2 ? 1.6e6 : 3.2e6) / (w * h || 1)))); // sharp, but never more points than the device can hold
+const ratio = (w, h) => Math.max(1, Math.min(devicePixelRatio, tier() > 3 ? 1.5 : 1.8, Math.sqrt((tier() > 3 ? 1.6e6 : 3.2e6) / (w * h || 1)))); // sharp, but never more points than the device can hold
 canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); setTimeout(() => location.reload(), 300); });
 renderer.setClearColor(0, 0);
 const cam = new THREE.PerspectiveCamera(28, 1, 0.01, 10);
@@ -69,19 +70,21 @@ function drawScene() {
   scene.children.forEach((x, i) => { x.visible = x.isLight || x === cam || (own.includes(x) && was[i]); }); renderer.clippingPlanes = []; renderer.autoClear = false; renderer.render(scene, cam); renderer.autoClear = true; renderer.clippingPlanes = [plane]; scene.children.forEach((x, i) => (x.visible = was[i]));
 }
 function paintScene() {
-  pace(performance.now()); const v = LEVELS[tier()], easy = !!v.quick && liteReady() && !P?.scope(), far = cam.position.distanceTo(ctl.target) > 0.34; wearAll(far || tier() > 1 ? 1 : 0); // from this far the light triangles look the same
-  surface(easy); studio.smooth(v.smooth); studio.scale = v.scale; thread.value = Math.max(1.8, renderer.getPixelRatio() * 1.5 * v.scale); studio.shadows = !cut && !easy; studio.power = glass ? 0.45 : 1; studio.slices = v.open; frameLight(); studio.fresh(); studio.paint(drawScene);
+  pace(performance.now()); const v = LEVELS[tier()], easy = !!v.quick && liteReady() && !P?.scope(), far = cam.position.distanceTo(ctl.target) > 0.34; wearAll(far || tier() > 2 ? 1 : 0); // from this far the light triangles look the same
+  cam.updateMatrixWorld(); if (jaw || fol || intro || moveAt.equals(cam.matrixWorld)) studio.news = Math.max(studio.news, 8); moveAt.copy(cam.matrixWorld); // not the eye moved, but something else
+  surface(easy); studio.scale = step.value = v.scale; thread.value = Math.max(2, renderer.getPixelRatio() * 1.5) * v.scale; studio.shadows = !cut && !easy; studio.power = glass ? 0.45 : 1; studio.slices = v.open; frameLight(true); studio.move(drawScene);
 }
+const moveAt = new THREE.Matrix4();
 let plainNow = false; const liteReady = () => Object.keys(L).every((k) => liteOn[k]);
 function surface(quick) { // the quick surfaces on or off
   if (quick) zoom.value = Math.min(8.3, Math.max(5.2, -Math.log2(16 * thread.value * 2 * cam.position.distanceTo(ctl.target) * Math.tan((cam.fov * Math.PI) / 360) / (canvas.height * LEVELS[tier()].scale)))); if (quick === plainNow) return; plainNow = quick; for (const k in L) L[k].solid.material = quick ? liteOf(k) : matOf(k);
 }
-const frameLight = () => { studio.view(ctl.target, cam.position.distanceTo(ctl.target)); };
+const frameLight = (moving) => { studio.fineShadow(!moving); studio.view(ctl.target, cam.position.distanceTo(ctl.target), moving); };
 let fence = null; const gl = renderer.getContext();
 let cold = 0; // shaders of the still picture that are not ready yet
 function rest(now = false) { // the still picture gets better round by round. The next round waits until the graphics card is done with the last, so a finger never waits behind a queue
   const v = LEVELS[tier()]; studio.TOTAL = v.rest; if (studio.count() >= studio.TOTAL || (cold && !now)) return; if (fence && !now) { if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) return; gl.deleteSync(fence); fence = null; }
-  if (jaw && jawHalf) { setJaw(...jawNow, true); dirty = false; } studio.FIRST = tier() > 2 ? 3 : 6; wearAll(0); surface(false); thread.value = Math.max(2, renderer.getPixelRatio() * 1.5); studio.shadows = !cut; studio.slices = 2; studio.power = glass ? 0.45 : 1; frameLight(); studio.refine(drawScene); fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+  if (jaw && jawHalf) { setJaw(...jawNow, true); dirty = false; } studio.FIRST = tier() > 2 ? 3 : 6; wearAll(0); surface(false); step.value = 1; thread.value = Math.max(2, renderer.getPixelRatio() * 1.5); studio.shadows = !cut; studio.slices = 2; studio.power = glass ? 0.45 : 1; frameLight(false); studio.refine(drawScene); fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
 }
 const mat = (o) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, side: THREE.DoubleSide, ...o });
 let glass = false; const rimOf = { value: 0 }, edge = { value: 0 }, /* 1: see-through parts get a dark edge, for the white background */ veil = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true, side: THREE.DoubleSide, forceSinglePass: true });
@@ -130,7 +133,7 @@ const load = (k) => (pending[k] ??= (async () => { speed.busy++; try { const [g]
 let boneColors = false, tints = null; // tints: the colours some regions of the skin wear in a view of their own
 function paint(k) { const l = L[k]; fill(l.col, { own: l.own, pos: l.pos, lit: l.lit, ten: l.ten }, table(k), k === "bones" ? meta.pits : null); l.C.needsUpdate = true; dirty = true; }
 // which triangles of a layer are drawn, solid and faded
-function rebuild(k) {
+function rebuild(k) { studio.news = 12;
   const l = L[k]; if (!l) return; const list = of[k], now = new Uint8Array(list.length); let same = l.now && l.now.length === now.length, na = 0, ng = 0; list.forEach((i, j) => { now[j] = st[i]; if (same && l.now[j] !== st[i]) same = false; }); if (glass !== l.glass) { l.glass = glass; same = false; }
   if (same) return; l.now = now; dirty = true;
   for (const s of l.sets) { na = ng = 0; list.forEach((i, j) => { const n = s.at(items[i])[1]; if (now[j] === VIS) na += n; else if (now[j] === GHOST) ng += n; });
@@ -172,7 +175,7 @@ selMesh.forEach((x, i) => { x.renderOrder = 3 + i; x.frustumCulled = false; x.vi
 const SIDE = { R: "Right", L: "Left", "": "Midline" };
 // the chosen structure alone, drawn over its layer. Never dispose this: its buffers are the layer's own, and Safari then stops drawing the whole layer
 function pickOut(it, n) { const l = L[it.k], s = l.sets[n] || l.sets[0]; if (!s.pick) { s.pick = l.base(); s.pick.setIndex(new THREE.BufferAttribute(s.idx, 1)); } s.pick.setDrawRange(...s.at(it)); selMesh.forEach((x) => { x.geometry = s.pick; }); }
-function select(i) {
+function select(i) { studio.news = 12;
   if (i >= 0 && !L[items[i].k]) i = -1; /* its layer did not load */ sel = i; const it = items[i], card = $("#card"); card.hidden = i < 0; dirty = true; document.body.classList.toggle("has-card", i >= 0);
   selMesh.forEach((x) => { x.visible = i >= 0; }); M.sel.transparent = true; M.sel.opacity = !it ? 1 : THIN.has(it.k) ? 0.85 : it.k === "bones" ? 0.4 : 0.55; M.sel.depthWrite = false;
   if (!keepMarks) { const b = i >= 0 && it.k !== "attach" && BONES.includes(it.n) ? it : null; if (b !== lmBone) { lmBone = b; refreshMarks(); if (b && !THIN.has(b.k) && b.k !== "muscles") look(boxOf([b]), null, 1.3); } }
@@ -309,7 +312,7 @@ function shapeOf(S) {
 }
 const dress = () => { shown.forEach((s) => { const hot = s.i === mark && s.s === markSide, has = s.o.children.length; if (hot && !has) shapeOf(s); else if (!hot && has) { s.o.children.forEach((x) => { if (x.userData.tube) x.geometry.dispose(); }); s.o.clear(); s.rings.length = 0; } }); fillDots(); };
 // One small dot for each landmark. Dots never overlap: from afar the view shows the ones with room, closer up the rest appear
-let dotSet = [], stale = false, settling = false, moved = 0;
+let dotSet = [], stale = false, settling = false, softly = false /* drawn again, but with nothing new to see */, moved = 0;
 const dotGeo = new THREE.BufferGeometry(), dotMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { size: { value: 13 * renderer.getPixelRatio() }, dim: { value: 1 } }, vertexShader: "attribute vec3 tint; varying vec3 vT; uniform float size; void main() { vT = tint; vec4 q = modelViewMatrix * vec4(position, 1.0); q.xyz -= normalize(q.xyz) * 0.004; gl_Position = projectionMatrix * q; gl_PointSize = size; }", fragmentShader: "varying vec3 vT; uniform float dim; void main() { float r = length(gl_PointCoord - 0.5) * 2.0, e = 0.12; float a = 1.0 - smoothstep(1.0 - e, 1.0, r); if (a <= 0.0) discard; gl_FragColor = vec4(mix(vT, vec3(1.0), smoothstep(0.62, 0.62 + e, r)), a * dim); }" });
 const dots = new THREE.Points(dotGeo, dotMat); dots.frustumCulled = false; dots.renderOrder = 6; dots.visible = false; scene.add(dots);
 function fillDots() { const l = dotSet.filter((s) => s.o.visible && s.i !== mark && !vias.some((v) => v.i === s.i)), P = [], T = [], c = new THREE.Color(); l.forEach((s) => { P.push(...s.at); c.set(TYPES[MARKS[s.i].t][2]).convertLinearToSRGB(); T.push(c.r, c.g, c.b); }); dotGeo.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); dotGeo.setAttribute("tint", new THREE.Float32BufferAttribute(T, 3)); dots.visible = l.length > 0; dotMat.uniforms.dim.value = mark >= 0 ? 0.35 : 1; dirty = true; }
@@ -493,7 +496,7 @@ $("#chip").onclick = () => { if ($("#parts").hidden) { parts(); sheet("parts"); 
 [["Front", [0, 0, 1]], ["Right", [-1, 0, 0]], ["Left", [1, 0, 0]], ["Back", [0, 0, -1]], ["Top", [0, 1, -0.01]], ["Below", [0, -1, 0.01]]].forEach(([t, d]) => { const b = el("button", { textContent: t }); b.onclick = () => { const v = items.filter((it, i) => st[i] === VIS); look(sel >= 0 ? boxOf([items[sel]]) : v.length ? boxOf(v).intersect(HEAD) : HEAD, d, sel >= 0 ? 2 : 1.15); }; $("#views").append(b); });
 const CUTS = { x: [[-1, 0, 0], -0.08, 0.08, 0], z: [[0, 0, -1], -0.09, 0.14, 0.04], y: [[0, -1, 0], 1.4, 1.74, 1.57], open: [[0, -1, 0.09], 1.6, 1.735, 1.6185] }; // open: the skull cap comes off, a little lower behind
 let cap = null, capping = null;
-const level = (v) => { plane.constant = cut === "open" ? -(plane.normal.y * v + plane.normal.z * 0.04) : v; $("#slide").value = v; dirty = true; };
+const level = (v) => { plane.constant = cut === "open" ? -(plane.normal.y * v + plane.normal.z * 0.04) : v; $("#slide").value = v; studio.news = 12; dirty = true; };
 // the bone is solid where it is cut, as long as all the bones there are shown
 const CASE = ["Frontal bone", "Occipital bone", "Sphenoid bone", "Ethmoid bone", "Parietal bone", "Temporal bone"]; let caseOf = null;
 function placeCap() {
@@ -849,13 +852,13 @@ async function finer(k = null) {
   if (fining || (!k && (!fineOK() || !quiet()))) return; k ??= Object.keys(L).find((x) => meta.layers[x].n0 && !L[x].sets[1] && !refused.has(x) && layerState(x) !== HIDE); if (!k) return; fining = true;
   try { const g = await fetchGeo(k, true); while (!quiet()) await new Promise((r) => setTimeout(r, 120)); put(k, g); if (JAWK.includes(k)) carried = null;
     if (k === "bones" || k === "organs" || k === "senses") { for (const x in patchCache) { patchCache[x].dispose(); delete patchCache[x]; } shown.forEach((s) => { if (s.o.children.length) { s.o.children.forEach((x) => { if (x.userData.tube) x.geometry.dispose(); }); s.o.clear(); s.rings.length = 0; } }); dress(); }
-    if (sel >= 0) pickOut(items[sel], 0); dirty = true; } catch { refused.add(k); } fining = false;
+    if (sel >= 0) pickOut(items[sel], 0); softly = dirty = true; } catch { refused.add(k); } fining = false;
 }
 
 /* ---------- entry screen: one half of the head is bare bone, the other fills in from the top with muscles, vessels and nerves ---------- */
 const OVER = ["muscles", "senses", "arteries", "veins", "nerves"], sweep = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.8), calm = matchMedia("(prefers-reduced-motion: reduce)"); let intro = 1, sweepAt = 0, turn = 0, touched = 0; renderer.localClippingEnabled = true;
 const bare = (it) => it.k === "teeth" || (it.k === "bones" && !it.z && (/Bones of cranium|Hyoid|skull|ertebra|Atlas|Axis/i.test(it.g + it.n) || it.n === "Mandible")), dressed = (it) => OVER.includes(it.k) && !it.z && it.s === "R" && !/^(Platysma|Trapezius|Deltoid|Pectoral)/i.test(it.n) && !/Subclavian|Brachio|Aort/i.test(it.n);
-const clipOver = (on) => OVER.forEach((k) => { if (L[k]) { matOf(k).clippingPlanes = on ? [sweep] : null; } });
+const clipOver = (on) => OVER.forEach((k) => { if (L[k]) Object.assign(matOf(k), { clippingPlanes: on ? [sweep] : null, clipShadows: on }); }); // what is not there yet throws no shadow
 async function home() {
   P?.setScope(false); if (ink) setInk(false); await endModes(); if (quiz) await endQuiz(); sheet(null); closeMarks(); select(-1); setCut(null); setColors(false); lmAll = false; chapter = null; $("#chip").hidden = true; intro = 1; sweepAt = 0; turn = 0; touched = 0; sweep.constant = -1.8; document.body.classList.add("home"); $("#home").classList.remove("out"); $("#home").hidden = false;
   const r = db.get("last", "") || db.get("recent", [])[0], b = $("#resume"); b.hidden = !r; if (r) { b.textContent = "Continue with " + keyName(r); b.onclick = () => enter(() => openKey(r)); }
@@ -887,7 +890,7 @@ function frame() {
   requestAnimationFrame(frame); if (speed.resize) { speed.resize = false; size(); } const clock = performance.now(); beat = Math.min(9, Math.max(0.25, (clock - lastBeat) / 16.7)); lastBeat = clock; ctl.dampingFactor = 1 - 0.88 ** beat; if (!dirty) speed.run = false;
   if (ink) { if (dirty) { dirty = false; if (shown.length) { scaleMarks(); placeTag(); } paintScene(); } else rest(); return; } if (intro) introFrame(performance.now()); if (jaw) jawFrame(performance.now()); if (fol) folFrame(performance.now()); shift(); // while drawing, the view stands still
   if (fly) { fly.t = Math.min(1, fly.t + Math.min(3, beat) / 28); const e = 1 - (1 - fly.t) ** 3; ctl.target.lerpVectors(fly.t0, fly.t1, e); const a = fly.p0.clone().sub(fly.t0), b = fly.p1.clone().sub(fly.t1), v = a.clone().normalize().lerp(b.clone().normalize(), e); if (v.lengthSq() < 1e-4) v.set(0, 0, 1); cam.position.copy(ctl.target).addScaledVector(v.normalize(), a.length() + (b.length() - a.length()) * e); if (fly.t === 1) fly = null; dirty = true; }
-  ctl.update(); if (dirty) { P?.moving(); named = false; } else if (!named && performance.now() - moved > 180) { named = true; P?.resting(); } if (dirty) { if (settling) settling = false; else { stale = true; moved = performance.now(); } } else if (stale && performance.now() - moved > 130) { settle(); seeVias(); } if (dirty) { dirty = false; document.body.classList.toggle("has-marks", !!(bone || lmAll)); if (shown.length) { scaleMarks(); placeTag(); } if (vias.length) placeVias(); paintScene(); } else if (performance.now() - moved > 110) { rest(); if (performance.now() - moved > 900) { finer(); if (!intro && idleJobs.length && performance.now() - warmAt > 350) { warmAt = performance.now(); idleWarm(); } } }
+  ctl.update(); if (dirty) { P?.moving(); named = false; } else if (!named && performance.now() - moved > 180) { named = true; P?.resting(); } if (dirty) { if (settling) { settling = false; softly = true; } else { stale = true; moved = performance.now(); } } else if (stale && performance.now() - moved > 130) { settle(); seeVias(); } if (dirty) { dirty = false; document.body.classList.toggle("has-marks", !!(bone || lmAll)); if (shown.length) { scaleMarks(); placeTag(); } if (vias.length) placeVias(); const same = softly && !jaw && !fol && !intro && (cam.updateMatrixWorld(), moveAt.equals(cam.matrixWorld)); softly = false; if (!same || !studio.again()) paintScene(); } else if (performance.now() - moved > 110) { rest(); if (performance.now() - moved > 900) { finer(); if (!intro && idleJobs.length && performance.now() - warmAt > 350) { warmAt = performance.now(); idleWarm(); } } }
 }
 let lastBeat = performance.now(), named = true; // named: are the names on the model where they belong
 P = plus({ $, el, db, toast, sheet, norm, factsOf, live, L, VIS, GHOST, HIDE, renderer, scene, cam, ctl, canvas, studio, items: () => items, st: () => st, apply, select, goTo, closeMarks, setCut, level: (v) => { level(v); placeCap(); }, cut: () => cut, covered, coveredX, still: () => { fly = null; }, dirty: () => (dirty = true), away: () => !!(intro || quiz || jaw || fol || ink) });
@@ -896,7 +899,7 @@ const tapJobs = [() => warm(M.sel, "sel", true), () => warm(M.xray, "xray", true
 idleJobs.push(...[true, ...(LEVELS[tier()].quick ? [false] : [])].flatMap((s) => [() => warm(M.ghost, "ghost", s), () => warm(veil, "veil", s)]), () => warm(M.sel, "sel", false, true));
 const tapWarm = () => { const j = tapJobs.shift(); if (j) j().finally(() => setTimeout(tapWarm, 60)); };
 function ground(w) { // what is behind the model: a white studio, or the dark one
-  if (w) db.set("bg", w); const bright = (w || db.get("bg", "bright")) !== "dark"; document.body.classList.toggle("bright", bright); edge.value = bright ? 1 : 0; dirty = true; document.querySelectorAll("[data-bg]").forEach((b) => b.setAttribute("aria-pressed", (b.dataset.bg === "bright") === bright)); }
+  if (w) db.set("bg", w); const bright = (w || db.get("bg", "dark")) === "bright"; document.body.classList.toggle("bright", bright); edge.value = bright ? 1 : 0; dirty = true; document.querySelectorAll("[data-bg]").forEach((b) => b.setAttribute("aria-pressed", (b.dataset.bg === "bright") === bright)); }
 document.querySelectorAll("[data-bg]").forEach((b) => (b.onclick = () => ground(b.dataset.bg))); ground();
 function moveWant(w) { if (w) { speed.want = w; speed.n = speed.good = 0; keepSpeed(); speed.resize = true; lean(); if (LEVELS[tier()].quick) for (const k in L) warmLite(k); dirty = true; } document.querySelectorAll("[data-move]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.move === speed.want)); }
 document.querySelectorAll("[data-move]").forEach((b) => { b.onclick = () => moveWant(b.dataset.move); }); moveWant();

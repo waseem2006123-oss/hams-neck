@@ -27,9 +27,9 @@ Free 3D anatomy of the head and neck. It opens in the browser, needs no account,
 **2027-01-02: a more real picture.**
 
 - New surfaces: wet muscle with bright strands that runs softly into white tendon, bone with fine pores, glossy vessels, smooth cartilage and discs. The pores fade out when you come close, and are left out of the cut skull and the landmarks, so they are never mistaken for an opening
-- New light: a white studio around the model, and a white background. View, Background brings the dark one back
+- New light: a white studio around the model. The background stays dark; View, Background has a white one
 - The torn rims of the muscles run smoothly (`edges.mjs`, points moved by 1.5 mm at most)
-- Old phones get the same colours and light in their quick picture
+- The picture stays as sharp while you zoom and turn as when it stands still. Only the very weakest phones still move with simpler surfaces, in the same colours and light
 
 **2026-12-31: every detail of the course pages.** The course pages of the anatomy book (1 to 27, 31 to 72, 89 to 96, 108 to 121, 145 and 146) were read line by line and compared with the app.
 
