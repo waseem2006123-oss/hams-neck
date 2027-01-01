@@ -24,6 +24,13 @@ Free 3D anatomy of the head and neck. It opens in the browser, needs no account,
 
 ## Updates
 
+**2027-01-02: a more real picture.**
+
+- New surfaces: wet muscle with bright strands that runs softly into white tendon, bone with fine pores, glossy vessels, smooth cartilage and discs. The pores fade out when you come close, and are left out of the cut skull and the landmarks, so they are never mistaken for an opening
+- New light: a white studio around the model, and a white background. View, Background brings the dark one back
+- The torn rims of the muscles run smoothly (`edges.mjs`, points moved by 1.5 mm at most)
+- Old phones get the same colours and light in their quick picture
+
 **2026-12-31: every detail of the course pages.** The course pages of the anatomy book (1 to 27, 31 to 72, 89 to 96, 108 to 121, 145 and 146) were read line by line and compared with the app.
 
 - 105 structures are now drawn, among them the five kinds of branches of the middle meningeal artery, the roots of the otic ganglion, the sympathetic ganglia and plexuses, the intrinsic muscles of the tongue, the folds, frenula and ducts of the mouth, the emissary veins and the two compartments of the temporomandibular joint
@@ -54,7 +61,7 @@ npm run inside     # only after changing the inside of the skull, then npm run m
 npm run lines      # puts nerves, arteries and veins right in the finished model, about 3 minutes. It is done already in the model that is in site
 ```
 
-The model in `site/data` went through more steps after `npm run model` (`untangle.mjs`, `join.mjs`, `tubes.mjs`, `bands.mjs` and others, then `npm run lines`). `npm run model` starts from `base` again and does not repeat them, so keep a copy of `site/data` first.
+The model in `site/data` went through more steps after `npm run model` (`untangle.mjs`, `join.mjs`, `tubes.mjs`, `bands.mjs` and others, then `npm run lines`, then `node edges.mjs`). `npm run model` starts from `base` again and does not repeat them, so keep a copy of `site/data` first.
 
 Do not edit the `site` folder by hand: the build writes it.
 

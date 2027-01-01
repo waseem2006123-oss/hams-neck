@@ -16,6 +16,9 @@
 [hidden] { display: none !important }
 html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none }
 body { background: #0A2F2C radial-gradient(ellipse 95% 66% at var(--cx, 50%) 42%, #6E8580 0, #3F5854 36%, #1B302D 72%, #0C1A19 100%) fixed; color: var(--ink); font: 16px/1.5 "Hanken Grotesk", "Segoe UI", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100% }
+/* the white studio behind the model; it comes and goes softly (View, Background) */
+body::before { content: ""; position: fixed; inset: 0; opacity: 0; transition: opacity .5s; background: radial-gradient(ellipse 110% 78% at 50% 44%, #FCFCFB 0, #F1F2F1 42%, #DADDDC 78%, #C9CECC 100%) } body.bright:not(.home)::before { opacity: 1 }
+body.bright:not(.home) #homebtn { color: var(--ink); text-shadow: 0 0 9px #fff, 0 0 3px #fff } body.bright:not(.home) h1 small { color: #35504B } body.bright { --glass: #06211fd9 }
 body > canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: 0 }
 button, input { font: inherit; color: inherit } button { cursor: pointer; border: 0; background: none; padding: 0; touch-action: manipulation }
 button:focus-visible, input:focus-visible { outline: 3px solid var(--sel); outline-offset: 2px }
@@ -181,6 +184,7 @@ body.home .top, body.home .dock, body.home #quick, body.home .panel, body.home #
   <h3>Look closer</h3><div class="grid two"><button id="nameson" aria-pressed="false">Names on the model</button><button id="scope" aria-pressed="false">Light inside</button></div>
   <h3>Cut the model</h3><div class="grid one"><button data-cut="open" aria-pressed="false">Open the skull</button></div><div class="grid four" style="margin-top:8px"><button data-cut="" aria-pressed="true">None</button><button data-cut="x" aria-pressed="false">Sagittal</button><button data-cut="z" aria-pressed="false">Coronal</button><button data-cut="y" aria-pressed="false">Axial</button></div><input type="range" id="slide" aria-label="Cut position" hidden>
   <h3>Hide a side</h3><div class="grid two"><button id="halfR">Hide right</button><button id="halfL">Hide left</button></div>
+  <h3>Background</h3><div class="grid two"><button data-bg="bright" aria-pressed="true">White studio</button><button data-bg="dark" aria-pressed="false">Dark</button></div>
   <h3>Movement</h3><div class="grid"><button data-move="auto" aria-pressed="true">Automatic</button><button data-move="smooth" aria-pressed="false">Smoother</button><button data-move="fine" aria-pressed="false">Sharper</button></div><p class="about">Automatic fits the picture to your device. Pick Smoother if the model lags.</p>
   <h3>My views</h3><form id="viewform"><input id="viewname" maxlength="40" placeholder="Name of this view" aria-label="Name of this view" autocomplete="off"><button>Save</button></form><p id="viewnone" class="about">Saves what is shown, the angle and the cut, on this device.</p><ul id="viewlist" class="rows"></ul>
   <h3>Help</h3><div class="grid one"><button id="tipopen">How to use it</button></div>

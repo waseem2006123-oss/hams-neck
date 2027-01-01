@@ -6,7 +6,7 @@ import { MORE, SRC, EXTRA, NICK } from "./more.js";
 import { plus } from "./plus.js";
 import MARKS from "./marks.json";
 import PG from "./pages.json";
-import { material, colorOf, extra, setNoise, eye, thread } from "./skin.js";
+import { material, colorOf, extra, setNoise, eye, thread, pore } from "./skin.js";
 import { makeStudio } from "./studio.js";
 import { job, fill, CHUNK } from "./geo.js";
 import { readEnv } from "./room.js";
@@ -63,6 +63,7 @@ scene.add(cam); const studio = makeStudio(renderer, scene, cam);
 
 // with the skull open, the brain is not sawn: it is drawn whole, after the rest
 function drawScene() {
+  pore.value = cut || mark >= 0 || shown.length ? 0 : 1; // no pores beside real openings
   const b = cut === "open" && L.brain, own = b ? [b.solid, b.ghost, ...(sel >= 0 && items[sel].k === "brain" ? selMesh : [])] : null; if (!b) return renderer.render(scene, cam);
   const was = scene.children.map((x) => x.visible); own.forEach((x) => (x.visible = false)); renderer.render(scene, cam);
   scene.children.forEach((x, i) => { x.visible = x.isLight || x === cam || (own.includes(x) && was[i]); }); renderer.clippingPlanes = []; renderer.autoClear = false; renderer.render(scene, cam); renderer.autoClear = true; renderer.clippingPlanes = [plane]; scene.children.forEach((x, i) => (x.visible = was[i]));
@@ -83,10 +84,10 @@ function rest(now = false) { // the still picture gets better round by round. Th
   if (jaw && jawHalf) { setJaw(...jawNow, true); dirty = false; } studio.FIRST = tier() > 2 ? 3 : 6; wearAll(0); surface(false); thread.value = Math.max(2, renderer.getPixelRatio() * 1.5); studio.shadows = !cut; studio.slices = 2; studio.power = glass ? 0.45 : 1; frameLight(); studio.refine(drawScene); fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
 }
 const mat = (o) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, side: THREE.DoubleSide, ...o });
-let glass = false; const rimOf = { value: 0 }, veil = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true, side: THREE.DoubleSide, forceSinglePass: true });
+let glass = false; const rimOf = { value: 0 }, edge = { value: 0 }, /* 1: see-through parts get a dark edge, for the white background */ veil = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true, side: THREE.DoubleSide, forceSinglePass: true });
 const M = { ghost: mat({ transparent: true, opacity: 0.15, depthWrite: false, forceSinglePass: true }), sel: mat({ vertexColors: false, color: "#27d3c3", emissive: "#0b6f66", polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), xray: new THREE.MeshBasicMaterial({ color: "#27d3c3", transparent: true, opacity: 0.3, depthTest: false, depthWrite: false }) };
 
-M.ghost.onBeforeCompile = (s) => { s.uniforms.rimOf = rimOf; s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform float rimOf;").replace("#include <color_fragment>", "diffuseColor.rgb *= vColor.rgb;").replace("#include <opaque_fragment>", "if (rimOf > 0.5) { float q = 1.0 - abs(dot(normalize(vViewPosition), normal)); diffuseColor.a = 0.16 + 0.62 * q * q; outgoingLight = mix(outgoingLight, vec3(0.93, 0.97, 0.94) * (0.35 + 0.65 * q), 0.45); } else { float q = 1.0 - abs(dot(normalize(vViewPosition), normal)); diffuseColor.a = 0.055 + 0.3 * q * q; float g = dot(outgoingLight, vec3(0.3, 0.59, 0.11)); outgoingLight = mix(outgoingLight, vec3(g) * vec3(1.0, 1.02, 0.97), 0.6); }\n#include <opaque_fragment>"); };
+M.ghost.onBeforeCompile = (s) => { s.uniforms.rimOf = rimOf; s.uniforms.edge = edge; s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nuniform float rimOf,edge;").replace("#include <color_fragment>", "diffuseColor.rgb *= vColor.rgb;").replace("#include <opaque_fragment>", "if (rimOf > 0.5) { float q = 1.0 - abs(dot(normalize(vViewPosition), normal)); diffuseColor.a = 0.16 + 0.62 * q * q; outgoingLight = mix(outgoingLight, vec3(0.93, 0.97, 0.94) * (0.35 + 0.65 * q), 0.45); } else { float q = 1.0 - abs(dot(normalize(vViewPosition), normal)); diffuseColor.a = 0.055 + 0.3 * q * q; float g = dot(outgoingLight, vec3(0.3, 0.59, 0.11)); outgoingLight = mix(outgoingLight, vec3(g) * vec3(1.0, 1.02, 0.97), 0.6); } if (edge > 0.5) { float q = 1.0 - abs(dot(normalize(vViewPosition), normal)); outgoingLight *= mix(0.62, 0.24, q); diffuseColor.a *= 1.15; }\n#include <opaque_fragment>"); };
 // The shaders of a layer are made ready beside the page, before the layer is shown; otherwise the first picture with it would hold everything up
 const mats = {}, matOf = (k) => (mats[k] ??= material(k)), lites = {}, liteOf = (k) => (lites[k] ??= lite(k)), stand = new THREE.BufferGeometry(); for (const [n, s] of [["position", 3], ["normal", 3], ["color", 4]]) stand.setAttribute(n, new THREE.BufferAttribute(new Float32Array(s * 3), s));
 const warmed = {}, liteOn = {}, idleJobs = [], warm = (m, key, shadow, cutOpen = false) => (warmed[key + (shadow ? "s" : "") + (cutOpen ? "c" : "")] ??= (() => { const g = new THREE.Group(), x = new THREE.Mesh(stand, m); x.receiveShadow = true; g.add(x); return studio.warm(g, shadow, cutOpen); })());
@@ -894,6 +895,9 @@ P = plus({ $, el, db, toast, sheet, norm, factsOf, live, L, VIS, GHOST, HIDE, re
 const tapJobs = [() => warm(M.sel, "sel", true), () => warm(M.xray, "xray", true), ...(LEVELS[tier()].quick ? [() => warm(M.sel, "sel", false), () => warm(M.xray, "xray", false)] : [])];
 idleJobs.push(...[true, ...(LEVELS[tier()].quick ? [false] : [])].flatMap((s) => [() => warm(M.ghost, "ghost", s), () => warm(veil, "veil", s)]), () => warm(M.sel, "sel", false, true));
 const tapWarm = () => { const j = tapJobs.shift(); if (j) j().finally(() => setTimeout(tapWarm, 60)); };
+function ground(w) { // what is behind the model: a white studio, or the dark one
+  if (w) db.set("bg", w); const bright = (w || db.get("bg", "bright")) !== "dark"; document.body.classList.toggle("bright", bright); edge.value = bright ? 1 : 0; dirty = true; document.querySelectorAll("[data-bg]").forEach((b) => b.setAttribute("aria-pressed", (b.dataset.bg === "bright") === bright)); }
+document.querySelectorAll("[data-bg]").forEach((b) => (b.onclick = () => ground(b.dataset.bg))); ground();
 function moveWant(w) { if (w) { speed.want = w; speed.n = speed.good = 0; keepSpeed(); speed.resize = true; lean(); if (LEVELS[tier()].quick) for (const k in L) warmLite(k); dirty = true; } document.querySelectorAll("[data-move]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.move === speed.want)); }
 document.querySelectorAll("[data-move]").forEach((b) => { b.onclick = () => moveWant(b.dataset.move); }); moveWant();
 (async () => {
