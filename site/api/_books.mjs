@@ -27,7 +27,7 @@ export function closest(lib, marks, question, count = 6) {
   const ask = [...new Set(wordsOf(question))], N = lib.list.length, rare = (w) => (lib.df.has(w) ? 1 : 0.2) * Math.log(1 + (N - (lib.df.get(w) || 0) + 0.5) / ((lib.df.get(w) || 0) + 0.5)), all = ask.reduce((s, w) => s + rare(w), 0) || 1;
   const rows = lib.list.map((p) => {
     let s = 0, part = 0; for (const w of ask) { const n = p.words.reduce((c, x) => c + (x === w), 0); if (n) part += rare(w) / all; if (n) s += rare(w) * ((n * 2.2) / (n + 1.2 * (0.25 + (0.75 * p.words.length) / lib.mean))); }
-    return { p, near: Math.max(...marks.map((m) => near(m, p.mark))), share: s, part, sum: 0 };
+    return { p, near: Math.max(0, ...marks.map((m) => near(m, p.mark))), share: s, part, sum: 0 };
   });
   for (const key of ["near", "share"]) rows.filter((r) => r[key] > 0).sort((a, b) => b[key] - a[key]).slice(0, 60).forEach((r, i) => { r.sum += 1 / (20 + i); });
   const best = rows.filter((r) => r.sum).sort((a, b) => b.sum - a.sum).slice(0, count);

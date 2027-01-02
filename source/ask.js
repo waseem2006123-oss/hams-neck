@@ -5,6 +5,7 @@ const SAY = {
   none: ["Your books do not answer this.", "هذا السؤال ما له جواب بالكتب."], close: ["Closest pages:", "أقرب صفحات:"],
   books: ["The books are not in yet.", "الكتب لسا ما انضافت."], key: ["The chat is not connected yet.", "الشات لسا مش مربوط."], quota: ["All questions for today are used. Try again tomorrow.", "خلصت أسئلة اليوم. جرّب بكرا."], day: ["You reached your questions for today. Try again tomorrow.", "خلصت أسئلتك لليوم. جرّب بكرا."],
   place: ["Your network used its questions for today. Try again tomorrow.", "خلصت أسئلة الشبكة اللي إنت عليها لليوم. جرّب بكرا."],
+  name: ["Write the English name of the structure in your question, for example: masseter.", "اكتب اسم التركيب بالإنجليزي داخل السؤال، مثلاً: masseter."],
   slow: ["Too many questions at once. Wait a minute.", "أسئلة كثيرة ورا بعض. استنى دقيقة."], busy: ["It is crowded now. Try again in a moment.", "في ضغط هلأ. جرّب بعد شوي."], net: ["No internet. The chat needs a connection.", "ما في إنترنت، والشات بيحتاجه."], down: ["No answer came. Try again.", "ما وصل جواب. جرّب كمان مرة."],
 };
 // A random word, only so that one device does not use up the questions of everybody. It is made when the first question is asked and says nothing about who asks

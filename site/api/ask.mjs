@@ -1,10 +1,10 @@
 // POST /api/ask { q, before, d } : a question of a student, answered from the books alone.
 // The model only sees the passages found for the question, and must copy a few words of the book for every point it makes. Here each copy is looked up in the book:
 // a point whose words are not there is thrown away, and when nothing is left the answer is "not in the books". Questions are not kept; only the answer is, under a mark that cannot be turned back.
-import { createHash } from "node:crypto"; import { redis, say, ipOf } from "./_store.mjs"; import { foreign } from "./_door.mjs"; import { meaning, write } from "./_ai.mjs"; import { library, closest } from "./_books.mjs";
+import { createHash } from "node:crypto"; import { redis, say, ipOf } from "./_store.mjs"; import { foreign } from "./_door.mjs"; import { meaning, write, reserve } from "./_ai.mjs"; import { library, closest } from "./_books.mjs";
 const MINUTE = 20, DEVICE = 15, PLACE = 250, PASSAGES = 4, FAR = 0.3, PART = 0.3, KEEP = 30 * 86400;
 const plain = (t) => t.toLowerCase().normalize("NFKC").replace(/[\u064B-\u0652\u0640]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim(), hash = (t) => createHash("sha256").update(t).digest("hex").slice(0, 32);
-const SCHEMA = { type: "object", additionalProperties: false, required: ["points"], properties: { points: { type: "array", maxItems: 6, items: { type: "object", additionalProperties: false, required: ["text", "passage", "quote"], properties: { text: { type: "string" }, passage: { type: "integer" }, quote: { type: "string" } } } } } };
+const SCHEMA = { type: "object", additionalProperties: false, required: ["points"], properties: { points: { type: "array", items: { type: "object", additionalProperties: false, required: ["text", "passage", "quote"], properties: { text: { type: "string" }, passage: { type: "integer" }, quote: { type: "string" } } } } } };
 const RULES = `You answer questions of dental students about head and neck anatomy. Your only source is the numbered passages from their textbooks.
 - Use nothing you know from elsewhere. If the passages do not answer the question, return {"points":[]}. Never guess and never fill gaps.
 - Answer in the language of the question. In an Arabic answer, write the names of structures in English as the book does.
@@ -41,15 +41,17 @@ export async function POST(q) {
     // The free share of the day is for everybody: so many new questions for one device, and a wider limit for one network, because a whole university can share an address. Both are kept for a day as marks that cannot be turned back
     const mark = (x) => "hn:ask:" + createHash("sha256").update(new Date().toISOString().slice(0, 10) + process.env.CF_API_TOKEN + x).digest("hex").slice(0, 24), mine = mark("d" + (/^[a-z0-9]{12,24}$/.test(b.d || "") ? b.d : ip)), place = mark("p" + ip), [n, , all] = await redis([["INCR", mine], ["EXPIRE", mine, 90000], ["INCR", place], ["EXPIRE", place, 90000]]);
     if (n > DEVICE || all > PLACE) return say(429, { why: n > DEVICE ? "day" : "place" });
-    const marks = await meaning(before ? [ask, before + "\n" + ask] : [ask]), { best, near, part } = closest(lib, marks, ask + (before && ask.split(/\s+/).length < 6 ? " " + before : ""), PASSAGES);
+    let marks = [], spare = false; try { marks = await meaning(before ? [ask, before + "\n" + ask] : [ask]); } catch (e) { if (!reserve()) throw e; spare = true; } // without the meaning, the pages are found by the words alone: the question must hold an English name
+    const { best, near, part } = closest(lib, marks, ask + (before && ask.split(/\s+/).length < 6 ? " " + before : ""), PASSAGES);
     const pages = []; for (const r of best) { const x = name(r.p); if (!pages.some((y) => y.book === x.book && y.page === x.page)) pages.push(x); }
+    if (spare && part < PART) return say(429, { why: "name" });
     let points = [];
     if (near >= FAR || part >= PART) {
       const talk = [{ role: "system", content: RULES }, { role: "user", content: best.map((r, i) => `[${i + 1}] ${name(r.p).book}, ${r.p.page}\n${r.p.text}`).join("\n\n") + (before ? `\n\nThe question before this one: ${before}` : "") + `\n\nQuestion: ${ask}` }];
-      let said = await write(talk, SCHEMA); points = proven(said?.points, best, ask + " " + before);
-      if (!points.length && (!said || said.points?.length)) { said = await write([...talk, { role: "assistant", content: JSON.stringify(said || {}) }, { role: "user", content: "The quotes were not found in the passages. Copy them letter by letter, or return no points." }], SCHEMA); points = proven(said?.points, best, ask + " " + before); }
+      let said = await write(talk, SCHEMA, spare); points = proven(said?.points, best, ask + " " + before);
+      if (!points.length && (!said || said.points?.length)) { said = await write([...talk, { role: "assistant", content: JSON.stringify(said || {}) }, { role: "user", content: "The quotes were not found in the passages. Copy them letter by letter, or return no points." }], SCHEMA, spare); points = proven(said?.points, best, ask + " " + before); }
     }
     const answer = points.length ? { found: true, points: points.map(({ text, quote, ...p }) => ({ text, quote, ...name(p) })) } : { found: false, pages: part >= PART ? pages.slice(0, 3) : [] };
-    await redis([["SET", key, JSON.stringify(answer), "EX", points.length ? KEEP : 86400]]); return say(200, answer);
+    if (points.length || !spare) await redis([["SET", key, JSON.stringify(answer), "EX", points.length ? KEEP : 86400]]); return say(200, answer);
   } catch (e) { return e instanceof SyntaxError ? say(400, {}) : say(e.code === "quota" || e.code === "busy" ? 429 : 503, { why: e.code || "down" }); }
 }
