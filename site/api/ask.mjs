@@ -1,8 +1,9 @@
 // POST /api/ask { q, before, d } : a question of a student, answered from the books alone.
 // The model only sees the passages found for the question, and must copy a few words of the book for every point it makes. Here each copy is looked up in the book:
 // a point whose words are not there is thrown away, and when nothing is left the answer is "not in the books". Questions are not kept; only the answer is, under a mark that cannot be turned back.
-import { createHash } from "node:crypto"; import { redis, say, ipOf } from "./_store.mjs"; import { foreign } from "./_door.mjs"; import { meaning, write, reserve } from "./_ai.mjs"; import { library, closest } from "./_books.mjs"; import { mend, alike } from "./_spell.mjs";
-const MINUTE = 20, DEVICE = 15, PLACE = 250, PASSAGES = 4, FAR = 0.3, PART = 0.3, KEEP = 30 * 86400;
+import { createHash } from "node:crypto"; import { redis, say, ipOf } from "./_store.mjs"; import { foreign } from "./_door.mjs"; import { meaning, write, reserve } from "./_ai.mjs"; import { library, closest, english, excerpt } from "./_books.mjs"; import { mend, alike, alone, about } from "./_spell.mjs";
+// The free share of a day is about 400 new answers for everybody. A device may use plenty of it, and less once BUSY answers are gone, so that the evening has some too. Who is over the limit is not turned away: the book itself answers, without the AI
+const MINUTE = 60, DEVICE = 60, TIGHT = 20, BUSY = 250, PLACE = 350, PASSAGES = 4, FAR = 0.3, PART = 0.3, KEEP = 30 * 86400;
 const plain = (t) => t.toLowerCase().normalize("NFKC").replace(/[\u064B-\u0652\u0640]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim(), hash = (t) => createHash("sha256").update(t).digest("hex").slice(0, 32);
 const SCHEMA = { type: "object", additionalProperties: false, required: ["points"], properties: { points: { type: "array", items: { type: "object", additionalProperties: false, required: ["text", "passage", "quote"], properties: { text: { type: "string" }, passage: { type: "integer" }, quote: { type: "string" } } } } } };
 const RULES = `You answer questions of dental students about head and neck anatomy. Your only source is the numbered passages from their textbooks.
@@ -43,21 +44,30 @@ export function proven(points, found, question) {
   return out;
 }
 
+// Two ways to write one question share one answer: articles, polite words and the spelling do not count. The order of the words does: "what supplies the nerve" is not "what does the nerve supply"
+const FILL = new Set("the a an is are was were do does did please can could you me tell give what which whats explain شو ما ايش إيش هو هي هل ممكن لو سمحت احكيلي".split(" "));
+const same = (lib, t) => (/[\u0600-\u06FF]/.test(t) ? "ar " : "") + plain(t).split(" ").filter((w) => !FILL.has(w)).map(lib.stem).join(" ");
+
 const recent = new Map(); // the same place cannot ask without end: a few each minute here, and a number for each day in the store
 function busy(ip) { const m = Math.floor(Date.now() / 6e4); if (recent.at !== m) { recent.clear(); recent.at = m; } const n = (recent.get(ip) || 0) + 1; recent.set(ip, n); return n > MINUTE; }
 export async function POST(q) {
   try {
     if (foreign(q)) return say(403, {}); const ip = ipOf(q); if (busy(ip)) return say(429, { why: "slow" });
-    const raw = await q.text(); if (raw.length > 4000) return say(413, {}); const b = JSON.parse(raw), ask = typeof b?.q === "string" ? b.q.trim() : "", before = typeof b?.before === "string" ? b.before.trim().slice(0, 400) : ""; if (ask.length < 2 || ask.length > 400) return say(400, {});
+    const raw = await q.text(); if (raw.length > 4000) return say(413, {}); const b = JSON.parse(raw), ask = typeof b?.q === "string" ? b.q.trim() : "", last = typeof b?.before === "string" ? b.before.trim().slice(0, 400) : ""; if (ask.length < 2 || ask.length > 400) return say(400, {});
     const lib = await library(); if (!lib) return say(503, { why: "books" });
-    const name = (p) => ({ book: lib.books[p.b]?.t || "", page: p.page }), key = `hn:ans2:${lib.id}:${hash(plain(ask) + "|" + plain(before))}`;
-    const [saved] = await redis([["GET", key]]); if (saved) return say(200, JSON.parse(saved)); // an answer that is already there is free, so it is not counted
-    // The free share of the day is for everybody: so many new questions for one device, and a wider limit for one network, because a whole university can share an address. Both are kept for a day as marks that cannot be turned back
-    const mark = (x) => "hn:ask:" + createHash("sha256").update(new Date().toISOString().slice(0, 10) + process.env.CF_API_TOKEN + x).digest("hex").slice(0, 24), mine = mark("d" + (/^[a-z0-9]{12,24}$/.test(b.d || "") ? b.d : ip)), place = mark("p" + ip), [n, , all] = await redis([["INCR", mine], ["EXPIRE", mine, 90000], ["INCR", place], ["EXPIRE", place, 90000]]);
-    if (n > DEVICE || all > PLACE) return say(429, { why: n > DEVICE ? "day" : "place" });
-    const began = Date.now(), fix = mend(lib, ask), names = fix.names; let spare = false, sure = true;
+    const fix = mend(lib, ask), before = alone(lib, fix.text) ? "" : last, name = (p) => ({ book: lib.books[p.b]?.t || "", page: p.page }), key = `hn:ans3:${lib.id}:${hash(same(lib, fix.text) + "|" + plain(before))}`;
+    // what the student is told about the correction: only names that stand in the pages the answer came from
+    const finish = (a, names) => { const from = a.found ? a.points : a.pages, seen = plain(lib.list.filter((p) => from.some((x) => x.page === p.page && x.book === name(p).book)).map((p) => p.text).join(" ")), as = [...new Set([...(a.as || []), ...names])].filter((n) => seen.includes(n) && !(" " + plain(ask) + " ").includes(" " + n + " ")).slice(0, 4); const { as: _, ...rest } = a; return say(200, as.length ? { ...rest, as } : rest); };
+    const [saved] = await redis([["GET", key]]); if (saved) return finish(JSON.parse(saved), fix.names); // an answer that is already there is free, so it is not counted
+    // the words of the book, without any AI. It is not saved: tomorrow the same question gets a real answer
+    const bare = (why) => { const t = [fix.text, english(ask), ask.split(/\s+/).length < 6 ? before : ""].join(" "), names = about(lib, t), { best, part } = closest(lib, [], t, 8), good = best.filter((r) => r.part >= Math.max(PART, part * 0.7)).map((r) => ({ ...r, cut: excerpt(lib, r.p.text, t, names) })).sort((a, b) => b.cut.score - a.cut.score).filter((r, i, l) => r.cut.score >= l[0].cut.score * 0.9).slice(0, 2); return good.length ? finish({ found: true, bare: true, points: good.map((r) => ({ text: "", quote: r.cut.text, ...name(r.p) })) }, fix.names) : say(["day", "quota", "busy"].includes(why) ? 429 : 503, { why }); };
+    // one device, one network (a whole university can share an address) and everybody, each counted for a day as marks that cannot be turned back
+    const mark = (x) => "hn:ask:" + createHash("sha256").update(new Date().toISOString().slice(0, 10) + process.env.CF_API_TOKEN + x).digest("hex").slice(0, 24), mine = mark("d" + (/^[a-z0-9]{12,24}$/.test(b.d || "") ? b.d : ip)), place = mark("p" + ip), every = mark("all"), [n, , all, , total] = await redis([["INCR", mine], ["EXPIRE", mine, 90000], ["INCR", place], ["EXPIRE", place, 90000], ["GET", every]]);
+    if (n > (+total >= BUSY + (reserve() ? 200 : 0) ? TIGHT : DEVICE) || all > PLACE) return bare("day"); await redis([["INCR", every], ["EXPIRE", every, 90000]]);
+    const began = Date.now(), names = fix.names; let spare = false, sure = true;
+    try {
     // without the meaning (the reserve has none), the pages are found by the words alone
-    const search = async (text, old) => { let marks = []; const last = before && !old ? before + "\n" + text : ""; if (!spare) try { marks = await meaning([...new Set([old || text, text, last].filter(Boolean))]); } catch (e) { if (!reserve()) throw e; spare = true; } return closest(lib, marks, text + (before && ask.split(/\s+/).length < 6 ? " " + before : ""), PASSAGES); };
+    const search = async (text, old) => { let marks = []; const both = before && !old ? before + "\n" + text : ""; if (!spare) try { marks = await meaning([...new Set([old || text, text, both].filter(Boolean))]); } catch (e) { if (!reserve()) throw e; spare = true; } return closest(lib, marks, text + (spare ? " " + english(ask) : "") + (before && ask.split(/\s+/).length < 6 ? " " + before : ""), PASSAGES); };
     const read = async ({ best, near, part }, said, again) => {
       if (spare ? part < PART : near < FAR && part < PART) return [];
       const talk = [{ role: "system", content: RULES }, { role: "user", content: best.map((r, i) => `[${i + 1}] ${name(r.p).book}, ${r.p.page}\n${r.p.text}`).join("\n\n") + (before ? `\n\nThe question before this one: ${before}` : "") + `\n\nQuestion: ${ask}` + said }];
@@ -72,9 +82,8 @@ export async function POST(q) {
     } catch { sure = false; } // the first search was complete; this one may be tried again later
     const { best, part } = got, pages = []; for (const r of best) { const x = name(r.p); if (!pages.some((y) => y.book === x.book && y.page === x.page)) pages.push(x); }
     if (spare && !points.length && part < PART) return say(429, { why: "name" });
-    // what the student is told about the correction: only names that stand in the pages the answer came from
-    const seen = plain(points.length ? points.map((p) => p.text + " " + best.filter((r) => r.p.b === p.b && r.p.page === p.page).map((r) => r.p.text).join(" ")).join(" ") : part >= PART ? best.map((r) => r.p.text).join(" ") : ""); as = as.filter((n) => seen.includes(n) && !(" " + plain(ask) + " ").includes(" " + n + " "));
-    const answer = { ...(points.length ? { found: true, points: points.map(({ text, quote, ...p }) => ({ text, quote, ...name(p) })) } : { found: false, pages: part >= PART ? pages.slice(0, 3) : [] }), ...(as.length ? { as } : {}) };
-    if (points.length || (!spare && sure)) await redis([["SET", key, JSON.stringify(answer), "EX", points.length ? KEEP : 86400]]); return say(200, answer);
+    const answer = { ...(points.length ? { found: true, points: points.map(({ text, quote, ...p }) => ({ text, quote, ...name(p) })) } : { found: false, pages: part >= PART ? pages.slice(0, 3) : [] }), ...(as !== names && as.length ? { as } : {}) };
+    if (points.length || (!spare && sure)) await redis([["SET", key, JSON.stringify(answer), "EX", points.length ? KEEP : 86400]]); return finish(answer, as);
+    } catch (e) { if (e.code === "quota" || e.code === "busy" || e.code === "ai" || e.name === "TimeoutError") return bare(e.code || "down"); throw e; }
   } catch (e) { return e instanceof SyntaxError ? say(400, {}) : say(e.code === "quota" || e.code === "busy" ? 429 : 503, { why: e.code || "down" }); }
 }
