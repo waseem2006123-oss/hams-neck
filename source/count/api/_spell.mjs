@@ -7,7 +7,8 @@ const PLAIN = new Set("about above action affect affects answer arise arises att
 const sound = (w) => w.replace(/ph/g, "f").replace(/[ao]e/g, "e").replace(/y/g, "i").replace(/th/g, "t").replace(/rh/g, "r").replace(/ch|ck|[cq]/g, "k").replace(/x/g, "ks").replace(/z/g, "s").replace(/j/g, "g").replace(/(.)\1+/g, "$1");
 // Does a question name what it is about? "nerve of the masseter" does; "and its origin?" or "the lateral one?" needs the question before it
 const SIDE = new Set("lateral medial anterior posterior superior inferior internal external deep superficial left right upper lower middle other second third one ones part head belly".split(" ")), POINTS = new Set("it its it's they them their this that these those he his same also else".split(" "));
-export const about = (lib, text) => [...new Set(tokens(text).filter((w) => w.length > 4 && !PLAIN.has(w) && !SIDE.has(w) && lib.vocab.has(w)))];
+const GENERAL = new Set("artery arteries vein veins gland glands foramen foramina bones blood passes drainage contents borders triangle fossa".split(" "));
+export const about = (lib, text) => [...new Set(tokens(text).filter((w) => w.length > 4 && !GENERAL.has(w) && !PLAIN.has(w) && !SIDE.has(w) && lib.vocab.has(w)))];
 export const alone = (lib, text) => { const l = tokens(text); return !["and", "but", "or"].includes(l[0]) && !/^(?:what|how) about\b/i.test(text.trim()) && !l.some((w) => POINTS.has(w)) && l.some((w) => w.length > 4 && !PLAIN.has(w) && !SIDE.has(w) && lib.vocab.has(w)); };
 // How many letters are wrong: one missing, one too many, one in place of another, or two that changed places
 function apart(a, b, most) {
