@@ -1,0 +1,36 @@
+// A student writes "maseter" and means masseter. The right spelling is taken from the words of the books themselves, so nothing is asked from the AI and a correction is always a word that the books have.
+const tokens = (t) => t.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+export const vocabulary = (list) => { const v = new Map(); for (const p of list) for (const w of tokens(p.text)) if (w.length > 2 && !/\d/.test(w)) v.set(w, (v.get(w) || 0) + 1); return v; };
+// The everyday words of a question are never "corrected" to a name, even when the books do not have them
+const PLAIN = new Set("about above action affect affects answer arise arises attach attached attachment because before below between blood branch branches called cause causes clinical close compare come comes contain contains could course danger define describe detail details difference different does drain drains each enter enters example exit explain find from function functions give gives happen happened happens have help import importance important inject injure injured injury innervate innervated innervates innervation insert insertion inserts know later lead leads list located location many mean meaning means mention more most move moves muscle muscles name names near need nerve nerves number origin originate originates pain paralysis pass passes patient please price quiz related relation relations role same send should show side some structure structures summary supplied supplies supply talk teach tell than thank thanks that their them then there these they thing think this through tomorrow today towards type types under used using want what when where which while will with work works world would write your".split(" "));
+// Letters that are heard alike are written alike: pterigoid and pterygoid, stylofaryngeus and stylopharyngeus
+const sound = (w) => w.replace(/ph/g, "f").replace(/[ao]e/g, "e").replace(/y/g, "i").replace(/th/g, "t").replace(/rh/g, "r").replace(/ch|ck|[cq]/g, "k").replace(/x/g, "ks").replace(/z/g, "s").replace(/j/g, "g").replace(/(.)\1+/g, "$1");
+// How many letters are wrong: one missing, one too many, one in place of another, or two that changed places
+function apart(a, b, most) {
+  if (Math.abs(a.length - b.length) > most) return 99; let old = [], row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) { const next = [i]; let low = i; for (let j = 1; j <= b.length; j++) { let n = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] !== b[j - 1])); if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) n = Math.min(n, old[j - 2] + 1); next[j] = n; if (n < low) low = n; } if (low > most) return 99; old = row; row = next; }
+  return row[b.length];
+}
+const room = (n) => (n < 4 ? 0 : n < 6 ? 1 : n < 9 ? 2 : 3);
+const letters = (w) => { let m = 0; for (const c of w) m |= 1 << (c.charCodeAt(0) % 31); return m; }, count = (m) => { let n = 0; for (; m; m &= m - 1) n++; return n; };
+// The words of the books that look most like w, the closest first
+export function alike(lib, w, most = room(w.length)) {
+  const s = sound(w), out = []; if (!most) return out; lib.sounds ||= new Map([...lib.vocab.keys()].map((v) => [v, [sound(v), letters(v), letters(sound(v))]])); const wl = letters(w), sl = letters(s);
+  for (const [v, n] of lib.vocab) { if (v.length < 4) continue; const [vs, vl, vsl] = lib.sounds.get(v), d = Math.min(count(wl & ~vl) > most ? 99 : apart(w, v, most), count(sl & ~vsl) > most ? 99 : apart(s, vs, most) + 0.4), first = v[0] === w[0] || vs[0] === s[0]; if (d <= most + 0.4 && (first || (w.length > 6 && d <= 1))) out.push([v, d + (first ? 0 : 0.7), n]); } // a wrong first letter is rare
+  return out.sort((a, b) => a[1] - b[1] || b[2] - a[2]);
+}
+// text: the question with the wrong words put right. names: the words that were put in. odd: the words nobody knows
+export function mend(lib, question) {
+  const known = (w) => w.length < 4 || /\d/.test(w) || PLAIN.has(w) || lib.vocab.has(w) || lib.df.has(lib.stem(w)), list = tokens(question), names = [], odd = [], out = [];
+  for (let i = 0; i < list.length; i++) {
+    const w = list[i], two = list[i + 1] && w + list[i + 1]; if (two && two.length > 6 && lib.vocab.has(two) && !(lib.vocab.has(w) && lib.vocab.has(list[i + 1]))) { out.push(two); names.push(two); i++; continue; } // "infra orbital"
+    if (known(w)) { out.push(w); continue; }
+    const near = alike(lib, w), best = near[0]; let cut = null; if (!best || best[1] > 1) for (let k = 4; k <= w.length - 4 && !cut; k++) if (lib.vocab.has(w.slice(0, k)) && lib.vocab.has(w.slice(k))) cut = [w.slice(0, k), w.slice(k)]; // "trigeminalnerve"
+    if (cut) { out.push(...cut); names.push(cut.join(" ")); continue; }
+    if (!best) { out.push(w); odd.push(w); continue; }
+    if (apart(w, [...PLAIN].find((p) => apart(w, p, 1) <= 1) || "", 1) < best[1]) { out.push(w); continue; } // "suply" is supply
+    const put = [best[0]], other = near.find((x) => x[1] - best[1] < 0.5 && lib.stem(x[0]) !== lib.stem(best[0])); if (other) put.push(other[0]); // two names are equally close: both are looked for
+    out.push(...put); names.push(...put);
+  }
+  return { text: names.length ? out.join(" ") : question, names: [...new Set(names)].filter((n) => !PLAIN.has(n)), odd };
+}
