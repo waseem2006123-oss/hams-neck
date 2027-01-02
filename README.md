@@ -150,6 +150,10 @@ We cut out the head and neck, changed the look, corrected some parts, moved apar
 
 **For study only.** The model has not been reviewed by an anatomist, so your textbook is the reference.
 
+## Problem or idea
+
+Students can report a problem or suggest something, with a screenshot if they want (`source/tell.js`, `source/count/api/tell.mjs`). The app makes the picture small before it is sent. Notes wait on `/stats` for the owner only, where they can be marked as dealt with or deleted. Each note keeps its text, its picture, the time, the kind of device and the size of its screen, and no name or address. The inbox holds 400 notes and never throws one away by itself.
+
 ## Ask the books
 
 The Ask button answers questions from the owner's textbooks only (`source/ask.js`, `source/count/api/ask.mjs`). The books are read on a computer by `source/books/pack.py` and uploaded from `/stats`; their text is kept in the private store of the project, never in this repository.

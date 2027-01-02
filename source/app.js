@@ -13,7 +13,7 @@ import { readEnv } from "./room.js";
 import { VIA } from "./via.js";
 import { makeCap } from "./cap.js";
 import { sleeve } from "./course.js";
-import { visits } from "./visits.js";
+import { visits, device } from "./visits.js"; import { teller } from "./tell.js";
 import { asker } from "./ask.js";
 
 const $ = (q) => document.querySelector(q);
@@ -554,6 +554,9 @@ function namesIn(text) {
 }
 if (inline) document.querySelector(".dock [data-sheet=ask]").remove(); else asker({ $, el, names: namesIn, go: openKey, title: (k) => k.split("|").pop() }); // one file on its own has no server to ask
 
+/* ---------- tell us ---------- */
+if (inline) $("#tellopen").remove(), $("#htell").remove(); else { teller({ $, toast, close: () => sheet(null), device: () => { const d = device(); return { k: d.k, s: d.s, a: d.i ? 1 : 0, w: innerWidth + "x" + innerHeight }; } }); $("#tellopen").onclick = () => sheet("tell"); $("#htell").onclick = () => enter(async () => { await reset(); sheet("tell"); }); }
+
 /* ---------- save, share, step ---------- */
 const cardKey = (c) => (c === "m" ? "m|" + MARKS[mark].n : `s|${items[sel].k}|${items[sel].n}`), SITE = inline ? "https://head-neck-3d.vercel.app/" : location.origin + location.pathname;
 function stars() { const s = db.get("saved", []); document.querySelectorAll("[data-star]").forEach((b) => { const c = b.dataset.star; if (c === "m" ? mark < 0 : sel < 0) return; const on = s.includes(cardKey(c)); b.setAttribute("aria-pressed", on); b.setAttribute("aria-label", on ? "Remove from saved" : "Save"); }); }
@@ -864,7 +867,7 @@ const clipOver = (on) => OVER.forEach((k) => { if (L[k]) Object.assign(matOf(k),
 async function home() {
   P?.setScope(false); if (ink) setInk(false); await endModes(); if (quiz) await endQuiz(); sheet(null); closeMarks(); select(-1); setCut(null); setColors(false); lmAll = false; chapter = null; $("#chip").hidden = true; intro = 1; sweepAt = 0; turn = 0; touched = 0; sweep.constant = -1.8; document.body.classList.add("home"); $("#home").classList.remove("out"); $("#home").hidden = false;
   const r = db.get("last", "") || db.get("recent", [])[0], b = $("#resume"); b.hidden = !r; if (r) { b.textContent = "Continue with " + keyName(r); b.onclick = () => enter(() => openKey(r)); }
-  await apply((it) => (bare(it) ? VIS : HIDE)); look(new THREE.Box3(new THREE.Vector3(-0.075, 1.475, -0.05), new THREE.Vector3(0.075, 1.72, 0.12)), [-0.4, 0.04, 1], wide() ? 0.98 : 1.02); $("#home").classList.add("ready"); $("#entert").textContent = "Explore the model"; if (!pics.done) { pics.done = 1; showPics(); } ["#enter", "#hbook", "#hquiz", "#htrip", "#hjaw"].forEach((q) => ($(q).disabled = false));
+  await apply((it) => (bare(it) ? VIS : HIDE)); look(new THREE.Box3(new THREE.Vector3(-0.075, 1.475, -0.05), new THREE.Vector3(0.075, 1.72, 0.12)), [-0.4, 0.04, 1], wide() ? 0.98 : 1.02); $("#home").classList.add("ready"); $("#entert").textContent = "Explore the model"; if (!pics.done) { pics.done = 1; showPics(); } ["#enter", "#hbook", "#hquiz", "#htrip", "#hjaw", "#htell"].forEach((q) => { const b = $(q); if (b) b.disabled = false; });
   if (navigator.connection && navigator.connection.saveData) return; const plain = calm.matches || tier() > 1; try { for (const k of OVER) { if (!L[k]) await load(k); if (!intro) return; } } catch { return; } if (!plain) clipOver(true); await apply((it) => (bare(it) || dressed(it) ? VIS : HIDE), true); if (intro && !plain) sweepAt = performance.now() + 250;
 }
 async function enter(then) { if (!intro || !$("#home").classList.contains("ready")) return; intro = 0; clipOver(false); document.body.classList.remove("home"); const h = $("#home"); h.classList.add("out"); setTimeout(() => { if (!intro) h.hidden = true; }, 360); await (then ? then() : reset()); if (!then && !db.get("tips", 0)) sheet("tips"); undo = []; sync(); }

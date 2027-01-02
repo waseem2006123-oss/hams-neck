@@ -7,7 +7,7 @@
     "build": "node build.mjs ../Hams-Neck.html",
     "start": "esbuild --servedir=../site --serve=8123",
     "local": "node count/local.mjs 8124",
-    "test": "node count/test.mjs && node count/test-ask.mjs",
+    "test": "node count/test.mjs && node count/test-ask.mjs && node count/test-tell.mjs",
     "model": "node model.mjs ../Hams-Neck.html",
     "lines": "node lines.mjs && node build.mjs ../Hams-Neck.html",
     "inside": "node inner.build.mjs && node marks.inner.mjs"

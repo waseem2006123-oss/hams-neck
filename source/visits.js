@@ -2,11 +2,14 @@
 // A visit begins when the app is ready, or when somebody comes back to it after half an hour. Without internet it waits here and is sent the next time. It never disturbs the app: every failure is silent.
 const KEY = "hn.visits", HALF = 18e5, two = (n) => String(n).padStart(2, "0"), dayOf = (t) => { const d = new Date(t); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
 const gap = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 864e5);
+// What kind of device this is, in a few words that fit thousands of them
+export function device() {
+  const ua = navigator.userAgent, touch = navigator.maxTouchPoints > 1, ipad = /iPad/.test(ua) || (/Macintosh/.test(ua) && touch), s = /Android/.test(ua) ? "android" : ipad || /iPhone|iPod/.test(ua) ? "iphone" : /Windows/.test(ua) ? "windows" : /Mac OS/.test(ua) ? "mac" : /Linux|CrOS/.test(ua) ? "linux" : "other";
+  return { s, k: ipad || (s === "android" && !/Mobile/.test(ua)) ? "tablet" : s === "android" || s === "iphone" ? "phone" : "computer", i: navigator.standalone === true || matchMedia("(display-mode: standalone)").matches };
+}
 export function visits(level) {
   if (!/^https?:$/.test(location.protocol) || navigator.webdriver) return; let box; try { if (localStorage.getItem("hn.nocount")) return; box = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { return; } // without memory every visit would look like a new device
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(box)); } catch { /* full */ } }, ua = navigator.userAgent, touch = navigator.maxTouchPoints > 1, ipad = /iPad/.test(ua) || (/Macintosh/.test(ua) && touch);
-  const s = /Android/.test(ua) ? "android" : ipad || /iPhone|iPod/.test(ua) ? "iphone" : /Windows/.test(ua) ? "windows" : /Mac OS/.test(ua) ? "mac" : /Linux|CrOS/.test(ua) ? "linux" : "other", k = ipad || (s === "android" && !/Mobile/.test(ua)) ? "tablet" : s === "android" || s === "iphone" ? "phone" : "computer";
-  const i = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches; let seen = document.visibilityState === "visible" ? Date.now() : 0, used = 0, sending = false;
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(box)); } catch { /* full */ } }, { s, k, i } = device(); let seen = document.visibilityState === "visible" ? Date.now() : 0, used = 0, sending = false;
   box.wait = Array.isArray(box.wait) ? box.wait.slice(-40) : [];
   const send = async () => { if (sending || !box.wait.length || navigator.onLine === false) return; sending = true; const v = box.wait.slice(); try { const r = await fetch("api/hit", { method: "POST", body: JSON.stringify({ v }), keepalive: true }); if (r.ok || (r.status >= 400 && r.status < 500 && r.status !== 429)) { box.wait = box.wait.filter((x) => !v.some((y) => y.n === x.n)); save(); } } catch { /* it waits for the next time */ } sending = false; };
   const begin = () => { const now = Date.now(), d = dayOf(now); if (box.last && now - box.last < HALF && now >= box.last) return; const g = !box.day ? -1 : Math.max(0, Math.min(400, gap(box.day, d)));
