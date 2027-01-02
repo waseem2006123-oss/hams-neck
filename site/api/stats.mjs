@@ -1,10 +1,7 @@
 // The numbers for the owner's page (/stats). POST { password } opens it and leaves a signed cookie; GET ?from=2026-12-01 gives the counts of every day since then.
-// The password is the setting STATS_PASSWORD of the Vercel project; a new password shuts all open pages.
-import { createHash, createHmac, timingSafeEqual } from "node:crypto"; import { redis, say, ipOf } from "./_store.mjs";
-const START = "2026-12", KEEP = 60 * 86400, sha = (s) => createHash("sha256").update(s).digest(), word = () => { const p = process.env.STATS_PASSWORD || ""; return p.length >= 8 ? p : null; };
-const sign = (p, until) => createHmac("sha256", sha("hams-neck stats " + p)).update(String(until)).digest("base64url"), same = (a, b) => timingSafeEqual(sha(a), sha(b));
+import { createHmac } from "node:crypto"; import { sha, word, sign, same, open } from "./_door.mjs"; import { redis, say, ipOf } from "./_store.mjs";
+const START = "2026-12", KEEP = 60 * 86400;
 const cookie = (v, age, q) => `hn_stats=${v}; Path=/api/stats; Max-Age=${age}; HttpOnly; SameSite=Strict${/^(localhost|127\.0\.0\.1)(:|$)/.test(q.headers.get("host") || "") ? "" : "; Secure"}`;
-function open(q, p) { const m = /(?:^|;\s*)hn_stats=(\d+)\.([\w-]+)/.exec(q.headers.get("cookie") || ""); return !!m && +m[1] > Date.now() / 1000 && same(m[2], sign(p, m[1])); }
 
 export async function POST(q) {
   const p = word(); if (!p) return say(503, { why: "password" });

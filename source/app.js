@@ -14,6 +14,7 @@ import { VIA } from "./via.js";
 import { makeCap } from "./cap.js";
 import { sleeve } from "./course.js";
 import { visits } from "./visits.js";
+import { asker } from "./ask.js";
 
 const $ = (q) => document.querySelector(q);
 const LAYERS = [["bones", "Bones"], ["teeth", "Teeth"], ["muscles", "Muscles"], ["arteries", "Arteries"], ["veins", "Veins"], ["nerves", "Nerves"], ["organs", "Glands and organs"], ["joints", "Ligaments and joints"], ["senses", "Eye and ear"], ["fascia", "Fasciae"], ["spaces", "Fascial spaces"], ["attach", "Muscle attachments"], ["lymph", "Lymph nodes"], ["brain", "Brain and dura"], ["skin", "Skin"], ["areas", "Areas on the skin"]];
@@ -433,7 +434,7 @@ async function reset() { P?.reset(); P?.setScope(false); lmAll = false; sheet(nu
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 let timer; const toast = (t) => { const x = $("#toast"); x.textContent = t; x.hidden = false; clearTimeout(timer); timer = setTimeout(() => (x.hidden = true), 2600); };
 const busy = (b) => { $("#busy").hidden = !b; };
-function sheet(id) { document.querySelectorAll(".sheet").forEach((s) => (s.hidden = s.id !== id)); document.querySelectorAll("[data-sheet]").forEach((b) => b.setAttribute("aria-expanded", b.dataset.sheet === id)); document.body.classList.toggle("has-sheet", !!id); if (id) mayPush(); if (id === "pick") { select(-1); pickList(); } if (id === "find") { search(); if (matchMedia("(pointer: fine)").matches) $("#q").focus(); } }
+function sheet(id) { document.querySelectorAll(".sheet").forEach((s) => (s.hidden = s.id !== id)); document.querySelectorAll("[data-sheet]").forEach((b) => b.setAttribute("aria-expanded", b.dataset.sheet === id)); document.body.classList.toggle("has-sheet", !!id); if (id) mayPush(); if (id === "pick") { select(-1); pickList(); } if (id === "find") { search(); if (matchMedia("(pointer: fine)").matches) $("#q").focus(); } if (id === "ask" && matchMedia("(pointer: fine)").matches) $("#askq").focus(); }
 document.querySelectorAll("[data-sheet]").forEach((b) => { b.onclick = () => sheet($("#" + b.dataset.sheet).hidden ? b.dataset.sheet : null); });
 document.querySelectorAll("[data-close]").forEach((b) => { b.onclick = () => sheet(null); });
 addEventListener("keydown", (e) => { if (ink) return; if (e.key === "Escape") { if (jaw) return endJaw(); if (fol) return endFollow(); if (quiz) return endQuiz(); sheet(null); select(-1); selectMark(-1); } if (mark >= 0 && !quiz && e.target.tagName !== "INPUT") { if (e.key === "ArrowRight") stepMark(1); if (e.key === "ArrowLeft") stepMark(-1); } });
@@ -543,6 +544,15 @@ function search() {
   out.append(...(exact ? hits.filter((h) => h[0] < 0.95 * words.length + 0.6) : hits.slice(0, 12)).slice(0, 40).map((h) => rowKey(h[1])));
 }
 $("#q").oninput = search; $("#q").onkeydown = (e) => { if (e.key === "Enter") { const b = $("#results .row"); if (b) b.click(); $("#q").blur(); } };
+
+/* ---------- ask the books ---------- */
+// The structures an answer names, longest name first, so "external carotid artery" is not also taken for a shorter one
+let NAMED = null;
+function namesIn(text) {
+  NAMED ??= (() => { const seen = new Map(), add = (n, k) => { const t = norm(n.replace(/\(.*?\)/g, "")); if (t.length > 4 && !seen.has(t)) seen.set(t, k); }; items.forEach((it) => { if (it.k === "attach" || it.k === "areas" || it.k === "skin") return; const k = `s|${it.k}|${it.n}`; add(it.n, k); if (/ muscle$/.test(it.n)) add(it.n.replace(/ muscle$/, ""), k); }); MARKS.forEach((m) => add(m.n, "m|" + m.n)); return [...seen].sort((a, b) => b[0].length - a[0].length); })();
+  let t = " " + norm(text).replace(/ /g, "  ") + " "; const out = []; for (const [n, k] of NAMED) { const w = " " + n.replace(/ /g, "  ") + " ", at = t.indexOf(w); if (at < 0) continue; out.push([at, k]); t = t.split(w).join(" ".repeat(w.length)); } return [...new Set(out.sort((a, b) => a[0] - b[0]).map((x) => x[1]))].slice(0, 4);
+}
+if (inline) document.querySelector(".dock [data-sheet=ask]").remove(); else asker({ $, el, names: namesIn, go: openKey, title: (k) => k.split("|").pop() }); // one file on its own has no server to ask
 
 /* ---------- save, share, step ---------- */
 const cardKey = (c) => (c === "m" ? "m|" + MARKS[mark].n : `s|${items[sel].k}|${items[sel].n}`), SITE = inline ? "https://head-neck-3d.vercel.app/" : location.origin + location.pathname;

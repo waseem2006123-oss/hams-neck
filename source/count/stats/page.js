@@ -7,11 +7,11 @@ let days = 30, data = null, fresh = true; const keep = { get: (k) => { try { ret
 
 async function call(method = "GET", q = "", body) { try { const r = await fetch("/api/stats" + q, { method, body, headers: body ? { "content-type": "application/json" } : {} }), j = await r.json().catch(() => ({})); return { ok: r.ok, why: r.ok ? null : j.why || "down", ...j }; } catch { return { ok: false, why: "net" }; } }
 function gate(why) { $("#page").hidden = true; $("#demo").hidden = true; $("#gate").hidden = false; const can = why !== "password" && why !== "store"; $("#form").hidden = !can; $("#say").textContent = why === "closed" ? "" : WHY[why] || WHY.down; $("#why").hidden = !can; if (can) $("#pass").focus(); }
-let turn = 0;
+let turn = 0, asked = false;
 async function load() {
   const id = ++turn, today = now(); $("#all").classList.add("wait"); const r = await call("GET", days ? "?from=" + plus(today, 1 - 2 * days) : ""); if (id !== turn) return; $("#all").classList.remove("wait");
   if (!r.ok) { if (r.why === "closed" || !data) return gate(r.why); $("#nd").textContent = WHY[r.why] || WHY.down; return; }
-  data = { days: r.days, today }; $("#gate").hidden = true; $("#page").hidden = false; $("#demo").hidden = !r.demo; draw();
+  data = { days: r.days, today }; $("#gate").hidden = true; $("#page").hidden = false; $("#demo").hidden = !r.demo; draw(); if (!asked) { asked = true; shelf(); }
 }
 function bars(id, rows, whole, none = "لسا ما في أرقام") { // rows: [name, count]
   const top = Math.max(1, ...rows.map((r) => r[1])); $(id).replaceChildren(...(whole ? rows : []).map(([name, n]) => { const bar = el("em"); bar.style.width = (n / top) * 100 + "%"; if (!n) bar.style.visibility = "hidden"; return el("li", {}, el("div", { textContent: name }), el("b", { textContent: num(n) }), el("span", { textContent: Math.round((n / whole) * 100) + "%" }), bar); })); if (!whole) $(id).append(el("li", { textContent: none }));
@@ -50,4 +50,17 @@ RANGES.forEach(([d, t]) => $("#range").append(el("button", { textContent: t, onc
 $("#form").onsubmit = async (e) => { e.preventDefault(); $("#say").textContent = ""; const b = $("#form button"); b.disabled = true; const r = await call("POST", "", JSON.stringify({ password: $("#pass").value })); b.disabled = false; if (!r.ok) { $("#say").textContent = WHY[r.why] || WHY.down; $("#pass").select(); return; } $("#pass").value = ""; fresh = true; load(); };
 $("#again").onclick = load; $("#out").onclick = async () => { await call("DELETE"); data = null; gate("closed"); }; $("#mine").onclick = () => { keep.set("hn.nocount", keep.get("hn.nocount") ? null : "1"); draw(); };
 let wide = innerWidth; addEventListener("resize", () => { if (data && innerWidth !== wide) { wide = innerWidth; draw(); } }); setInterval(() => { if (data && document.visibilityState === "visible" && !$("#page").hidden) load(); }, 60000); document.fonts?.ready.then(() => data && draw());
+// The books of the chat. The file is made by books/pack.py; it goes up in small parts, so a weak connection only has to repeat the part it lost
+const BWHY = { ...WHY, key: "مفتاح Cloudflare ناقص أو غلط. الاسمين CF_ACCOUNT_ID و CF_API_TOKEN بإعدادات المشروع على Vercel.", quota: "خلصت الحصة المجانية لليوم عند Cloudflare. جرّب بكرا.", closed: "اطلع وادخل بكلمة السر من جديد.", file: "هذا مش ملف كتب. لازم ينتهي بـ .books" };
+const books = async (method, body) => { try { const r = await fetch("/api/stats/books", { method, headers: body ? { "content-type": "application/json" } : {}, body: body && JSON.stringify(body) }), j = await r.json().catch(() => ({})); return { ...j, ok: r.ok, why: r.ok ? null : j.why || "down" }; } catch { return { ok: false, why: "net" }; } };
+async function shelf() { const r = await books("GET"); $("#bout").hidden = !r.books; $("#blist").replaceChildren(...(r.books || []).map((b) => el("li", {}, el("bdi", { textContent: b.t })))); $("#bsay").textContent = !r.ok ? BWHY[r.why] || WHY.down : !r.key ? BWHY.key : r.books ? "الشات بيجاوب من هدول بس. ملف جديد بياخد محلهم." : "لسا ما في كتب، فالشات ما بيجاوب."; }
+$("#bfile").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return; const say = (t) => ($("#bsay").textContent = t), bar = $("#bbar"); let d;
+  try { d = JSON.parse(await new Response(f.stream().pipeThrough(new DecompressionStream("gzip"))).text()); if (d.v !== 1 || !d.books.length || !d.passages.length) throw 0; } catch { return say(BWHY.file); }
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8).padEnd(6, "0"), n = Math.ceil(d.passages.length / 24); bar.hidden = false; bar.value = 0; $(".up").classList.add("off"); let bad = null; say("بقرأ الكتب. لا تسكّر الصفحة.");
+  for (let i = 0; i < n && !bad; i++) { for (let t = 0; t < 4; t++) { const r = await books("POST", { id, part: i, passages: d.passages.slice(i * 24, i * 24 + 24) }); bad = r.ok ? null : r.why; if (!bad || !["net", "down", "busy", "ai"].includes(bad)) break; await new Promise((ok) => setTimeout(ok, 1500 * (t + 1))); } bar.value = (i + 1) / n; }
+  if (!bad) { const r = await books("POST", { id, parts: n, count: d.passages.length, books: d.books }); bad = r.ok ? null : r.why; }
+  bar.hidden = true; $(".up").classList.remove("off"); if (bad) return say("ما كمل الرفع. " + (BWHY[bad] || WHY.down)); shelf();
+};
+$("#bout").onclick = async () => { if (!confirm("الشات بيوقف لحد ما ترفع كتب من جديد. أشيلهم؟")) return; await books("DELETE"); shelf(); };
 load();

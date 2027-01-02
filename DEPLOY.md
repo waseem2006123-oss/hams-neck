@@ -37,6 +37,28 @@
 | المكان اللي بتنحفظ فيه الأرقام مش مربوط | الخطوة 2، أو نسيت الخطوة 4 |
 | صفحة 404 على `/stats` | Root Directory مش `site`، أو النشر مأخوذ من `main` |
 
+## 6. شات الكتب
+
+الشات (زر Ask) بيجاوب من الكتب اللي بترفعوها بس، وبيذكر الكتاب والصفحة. بيشتغل على نفس الفرع: `hams-and-neck-ask`.
+
+1. افتح حساب مجاني على [Cloudflare](https://dash.cloudflare.com)، وخليه على الخطة المجانية. ما في إشي بينسحب على هاي الخطة، وإذا خلصت حصة اليوم بيوقف الشات لبكرا بس.
+2. من **Workers AI** اختر **Use REST API**، وبعدها **Create a Workers AI API Token**. انسخ الـ Token والـ Account ID.
+3. بـ Vercel من **Settings, Environment Variables** أضف `CF_ACCOUNT_ID` و `CF_API_TOKEN` لبيئة Production. لا تكتبهم بالريبو.
+4. انشر من الفرع `hams-and-neck-ask` (زي الخطوة 4 فوق).
+5. افتح `/stats`، وانزل لـ **كتب الشات**، وارفع ملف الكتب اللي بينتهي بـ `.books`.
+
+ملف الكتب بينعمل على الكمبيوتر هيك، وما بينرفع على الريبو لأنه فيه نص الكتب:
+
+```
+pip install pymupdf
+cd source/books
+python pack.py "Head book.pdf" "Neck book.pdf"
+```
+
+الحصة المجانية مشتركة بين كل الطلاب: كل جهاز إله 15 سؤال جديد باليوم، وكل شبكة 250. الأرقام بأول `source/count/api/ask.mjs` (`DEVICE` و `PLACE`)، وبعد التغيير شغّلوا `npm run build`.
+
+أي كتاب جديد: اعمل الملف من جديد بكل الكتب مع بعض، لأن الملف الجديد بياخد محل القديم.
+
 للتجربة على الكمبيوتر: `cd source` ثم `npm install` ثم `npm run local`.
 
 </div>

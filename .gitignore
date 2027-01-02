@@ -6,3 +6,5 @@ source/base/carved.bin
 source/base/cavity.bin
 source/.packed/
 preview/
+*.books
+*.pdf

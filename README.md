@@ -149,3 +149,9 @@ We cut out the head and neck, changed the look, corrected some parts, moved apar
 [three.js](https://threejs.org) and [meshoptimizer](https://github.com/zeux/meshoptimizer) are used under the MIT licence.
 
 **For study only.** The model has not been reviewed by an anatomist, so your textbook is the reference.
+
+## Ask the books
+
+The Ask button answers questions from the owner's textbooks only (`source/ask.js`, `source/count/api/ask.mjs`). The books are read on a computer by `source/books/pack.py` and uploaded from `/stats`; their text is kept in the private store of the project, never in this repository.
+
+For each question the server finds the closest passages and gives only those to the model. The model must copy a few words of the book for every point. A point whose words, numbers or codes are not in the passage is thrown away, and when nothing is left the answer is "Your books do not answer this." This proves that the source exists, not that every sentence reads it perfectly, so each point shows its page and its quote. One device has 15 new questions a day and one network 250, so nobody uses up the free share of the others; answers already given are saved and do not count. The setup is in `DEPLOY.md`, step 6, and `npm test` checks all of it with a stand-in for the AI.
