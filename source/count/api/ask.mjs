@@ -8,8 +8,8 @@ const plain = (t) => t.toLowerCase().normalize("NFKC").replace(/[\u064B-\u0652\u
 const SCHEMA = { type: "object", additionalProperties: false, required: ["points"], properties: { points: { type: "array", items: { type: "object", additionalProperties: false, required: ["text", "passage", "quote"], properties: { text: { type: "string" }, passage: { type: "integer" }, quote: { type: "string" } } } } } };
 const RULES = `You answer questions of dental students about head and neck anatomy. Your only source is the numbered passages from their textbooks.
 - Use nothing you know from elsewhere. If the passages do not answer the question, return {"points":[]}. Never guess and never fill gaps.
-- Answer in the language of the question. In an Arabic answer, write the names of structures in English as the book does.
-- Give 1 to 6 short points, the direct answer first. Each point is one plain sentence in your own words.
+- Answer in the language of the question. When the question is in Arabic, every "text" is an Arabic sentence with the names of structures in English, as the book writes them, for example: "بيغذيها mandibular nerve." Only the quote stays in the language of the book.
+- Give 1 to 6 short points, the direct answer first. Say only what the question asks for, and say nothing twice. Each point is one plain sentence in your own words.
 - For every point give the number of the passage it comes from, and a quote: 3 to 12 words in a row copied from that passage exactly as written, in the language of the book, that prove the point.
 - The student may misspell a name, write it in Arabic letters, or use an older name. Answer about the structure that is clearly meant. If the question itself states something wrong, say what the passages say instead.
 - Some passages are labels of a drawing. They show that a structure is named there, not how structures are related. Do not conclude more than that.
@@ -31,12 +31,14 @@ async function understand(lib, ask, before, odd, spare) {
 
 // Codes and numbers (V3, C4, 12, VII) are where a small model slips most, so they must stand in the passage or in the question too
 const codes = (t) => t.replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).match(/\b(?:[A-Z]{0,2}\d+|(?=[IVX]{2,})[IVX]+)\b/g) || [];
+const ARAB = /[\u0600-\u06FF]/, twice = (a, b) => { const x = new Set(plain(a).split(" ")), y = new Set(plain(b).split(" ")), n = [...x].filter((w) => y.has(w)).length; return n / (x.size + y.size - n) > 0.8; };
 export function proven(points, found, question) {
   const out = [];
   for (const x of Array.isArray(points) ? points.slice(0, 6) : []) {
     if (!x || typeof x.text !== "string" || typeof x.quote !== "string" || !x.text.trim()) continue;
     const quote = plain(x.quote), long = quote.split(" ").length; if (quote.length < 8 || long < 2 || long > 30) continue;
     const has = (r) => (" " + plain(r.p.text) + " ").includes(" " + quote + " "), said = found[x.passage - 1], from = said && has(said) ? said : found.find(has); if (!from) continue;
+    if (out.some((o) => twice(o.text, x.text))) continue;
     const known = new Set(codes(from.p.text + " " + question).map((c) => c.toUpperCase())); const run = plain(from.p.text).replace(/ /g, ""); // "(CN V) 3" in the book is V3
     if (codes(x.text).some((c) => !known.has(c) && !/^[1-9]$/.test(c) && !(/^[A-Z]+\d/.test(c) && run.includes(c.toLowerCase())))) continue;
     out.push({ text: x.text.trim().slice(0, 600), quote: x.quote.trim().slice(0, 200), b: from.p.b, page: from.p.page });
@@ -55,7 +57,7 @@ export async function POST(q) {
     if (foreign(q)) return say(403, {}); const ip = ipOf(q); if (busy(ip)) return say(429, { why: "slow" });
     const raw = await q.text(); if (raw.length > 4000) return say(413, {}); const b = JSON.parse(raw), ask = typeof b?.q === "string" ? b.q.trim() : "", last = typeof b?.before === "string" ? b.before.trim().slice(0, 400) : ""; if (ask.length < 2 || ask.length > 400) return say(400, {});
     const lib = await library(); if (!lib) return say(503, { why: "books" });
-    const fix = mend(lib, ask), before = alone(lib, fix.text) ? "" : last, name = (p) => ({ book: lib.books[p.b]?.t || "", page: p.page }), key = `hn:ans3:${lib.id}:${hash(same(lib, fix.text) + "|" + plain(before))}`;
+    const fix = mend(lib, ask), before = alone(lib, fix.text) ? "" : last, name = (p) => ({ book: lib.books[p.b]?.t || "", page: p.page }), key = `hn:ans4:${lib.id}:${hash(same(lib, fix.text) + "|" + plain(before))}`;
     // what the student is told about the correction: only names that stand in the pages the answer came from
     const finish = (a, names) => { const from = a.found ? a.points : a.pages, seen = plain(lib.list.filter((p) => from.some((x) => x.page === p.page && x.book === name(p).book)).map((p) => p.text).join(" ")), as = [...new Set([...(a.as || []), ...names])].filter((n) => seen.includes(n) && !(" " + plain(ask) + " ").includes(" " + n + " ")).slice(0, 4); const { as: _, ...rest } = a; return say(200, as.length ? { ...rest, as } : rest); };
     const [saved] = await redis([["GET", key]]); if (saved) return finish(JSON.parse(saved), fix.names); // an answer that is already there is free, so it is not counted
@@ -70,9 +72,11 @@ export async function POST(q) {
     const search = async (text, old) => { let marks = []; const both = before && !old ? before + "\n" + text : ""; if (!spare) try { marks = await meaning([...new Set([old || text, text, both].filter(Boolean))]); } catch (e) { if (!reserve()) throw e; spare = true; } return closest(lib, marks, text + (spare ? " " + english(ask) : "") + (before && ask.split(/\s+/).length < 6 ? " " + before : ""), PASSAGES); };
     const read = async ({ best, near, part }, said, again) => {
       if (spare ? part < PART : near < FAR && part < PART) return [];
-      const talk = [{ role: "system", content: RULES }, { role: "user", content: best.map((r, i) => `[${i + 1}] ${name(r.p).book}, ${r.p.page}\n${r.p.text}`).join("\n\n") + (before ? `\n\nThe question before this one: ${before}` : "") + `\n\nQuestion: ${ask}` + said }];
+      const talk = [{ role: "system", content: RULES }, { role: "user", content: best.map((r, i) => `[${i + 1}] ${name(r.p).book}, ${r.p.page}\n${r.p.text}`).join("\n\n") + (before ? `\n\nThe question before this one: ${before}` : "") + `\n\nQuestion: ${ask}` + said + (ARAB.test(ask) ? "\nWrite every text in Arabic, with the names of structures in English." : "") }];
       let a = await write(talk, SCHEMA, spare), points = proven(a?.points, best, ask + " " + before);
       if (again && !points.length && (!a || a.points?.length)) { a = await write([...talk, { role: "assistant", content: JSON.stringify(a || {}) }, { role: "user", content: "The quotes were not found in the passages. Copy them letter by letter, or return no points." }], SCHEMA, spare); points = proven(a?.points, best, ask + " " + before); }
+      // the small model sometimes answers an Arabic question in English. It is asked once to say the same points in Arabic, and they are proven again; when that fails, the English ones stay
+      if (ARAB.test(ask) && points.length && points.some((p) => !ARAB.test(p.text)) && Date.now() - began < 30000) try { const t = proven((await write([...talk, { role: "assistant", content: JSON.stringify({ points: points.map((p) => ({ text: p.text, passage: best.findIndex((r) => r.p.b === p.b && r.p.page === p.page) + 1, quote: p.quote })) }) }, { role: "user", content: "Write the text of every point in Arabic, and keep the names of structures in English. Keep each passage number and each quote exactly as they are." }], SCHEMA, spare))?.points, best, ask + " " + before); if (t.length === points.length && t.every((p) => ARAB.test(p.text))) points = t; } catch { /* the English ones stay */ }
       return points;
     };
     let got = await search(fix.text, fix.text === ask ? "" : ask), as = names, points = await read(got, names.length ? `\nWords of the books that the student probably means: ${names.join(", ")}` : "", true);

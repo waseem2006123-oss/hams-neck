@@ -23,18 +23,32 @@ export function alike(lib, w, most = room(w.length)) {
   for (const [v, n] of lib.vocab) { if (v.length < 4) continue; const [vs, vl, vsl] = lib.sounds.get(v), d = Math.min(count(wl & ~vl) > most ? 99 : apart(w, v, most), count(sl & ~vsl) > most ? 99 : apart(s, vs, most) + 0.4), first = v[0] === w[0] || vs[0] === s[0]; if (d <= most + 0.4 && (first || (w.length > 6 && d <= 1))) out.push([v, d + (first ? 0 : 0.7), n]); } // a wrong first letter is rare
   return out.sort((a, b) => a[1] - b[1] || b[2] - a[2]);
 }
+// A name in Arabic letters is matched by its consonants: الماسيتر and masseter are both m-s-t-r. Only long words are tried, because real Arabic words mostly stand on three letters
+const LETTER = { ب: "b", پ: "b", ت: "t", ط: "t", ث: "t", ج: "g", چ: "g", گ: "g", غ: "g", ح: "h", ه: "h", خ: "k", ق: "k", ك: "k", د: "d", ض: "d", ذ: "t", ظ: "t", ر: "r", ز: "s", س: "s", ص: "s", ش: "s", ف: "f", ڤ: "f", ل: "l", م: "m", ن: "n", ا: "a", أ: "a", إ: "a", آ: "a", ى: "a", ة: "a", و: "o", ؤ: "o", ي: "i", ئ: "i" };
+const heard = (w) => w.replace(/^pt/, "t").replace(/^ps/, "s").replace(/ph/g, "f").replace(/sh|sch/g, "s").replace(/th/g, "t").replace(/ch/g, "k").replace(/rh/g, "r").replace(/[ao]e/g, "e").replace(/c(?=[eiy])/g, "s").replace(/[cq]/g, "k").replace(/x/g, "ks").replace(/z/g, "s").replace(/j/g, "g").replace(/p/g, "b").replace(/v/g, "f").replace(/[uw]/g, "o").replace(/[ey]/g, "i").replace(/(.)\1+/g, "$1"), bones = (w) => w.replace(/[aio]/g, "").replace(/(.)\1+/g, "$1");
+const REAL = new Set("التركيب تركيب تشريح التشريح يستقبل مستقبل المنطقة منطقة المسؤول مسؤول المسؤولة مسؤولة المرتبط مرتبط مرتبطة الموجود موجود موجودة الداخلية الخارجية الأمامي الامامي الخلفي السفلي العلوي الجانبي المتوسط الوسطى يتفرع تتفرع يعصب بتعصب بيعصب المستخدم استخدام التفريق الفرق الاختلاف اختلاف المقارنة مقارنة الكتاب الامتحان امتحان الدكتور دكتور المحاضرة محاضرة العضلات عضلات الاعصاب الشرايين شرايين الأوردة الاوردة بالتفصيل تفاصيل ممكن اشرحلي احكيلي وضحلي اعطيني عددلي اذكرلي لمفاوية اللمفاوية الليمفاوية".split(" "));
+const KNOWN = { فيجس: "vagus", فاجوس: "vagus", فيقس: "vagus", هايويد: "hyoid", هيويد: "hyoid", اوفالي: "ovale", أوفالي: "ovale", اوفال: "ovale" }; // too short for their consonants
+export function spoken(lib, w) {
+  const short = KNOWN[w] || KNOWN[w.replace(/^ال/, "")]; if (short && lib.vocab.has(short)) return short;
+  if (REAL.has(w) || lib.vocab.has(w)) return null; lib.heard ||= [...lib.vocab.keys()].filter((v) => v.length > 4 && /^[a-z]+$/.test(v) && !PLAIN.has(v)).map((v) => { const h = heard(v); return [v, h, bones(h)]; }); let best = null;
+  for (const t of new Set([w, w.replace(/^(?:وال|بال|فال|كال|لل|ال)/, "")])) { const l = [...t].map((c) => LETTER[c] ?? "").join("").replace(/^bt/, "t").replace(/(.)\1+/g, "$1"), b = bones(l); if (b.length < 3 || (b.length === 3 && (t.length < 6 || /^(?:لل|ال)/.test(t)))) continue; const most = b.length > 5 ? 1 : 0;
+    for (const [v, h, vb] of lib.heard) { const d = apart(b, vb, most); if (d > most) continue; const far = apart(l, h, 6), all = d * 2 + far; if (far / h.length > 0.5) continue; if (!best || all < best[1] || (all === best[1] && lib.vocab.get(v) > lib.vocab.get(best[0]))) best = [v, all]; } }
+  return best?.[0] ?? null;
+}
 // text: the question with the wrong words put right. names: the words that were put in. odd: the words nobody knows
 export function mend(lib, question) {
   const known = (w) => w.length < 4 || /\d/.test(w) || PLAIN.has(w) || lib.vocab.has(w) || lib.df.has(lib.stem(w)), list = tokens(question), names = [], odd = [], out = [];
   for (let i = 0; i < list.length; i++) {
     const w = list[i], two = list[i + 1] && w + list[i + 1]; if (two && two.length > 6 && lib.vocab.has(two) && !(lib.vocab.has(w) && lib.vocab.has(list[i + 1]))) { out.push(two); names.push(two); i++; continue; } // "infra orbital"
+    if (/^[\u0600-\u06FF]{5,}$/.test(w)) { const en = spoken(lib, w); out.push(w); if (en) { out.push(en); names.push(en); } continue; }
     if (known(w)) { out.push(w); continue; }
-    const near = alike(lib, w), best = near[0]; let cut = null; if (!best || best[1] > 1) for (let k = 4; k <= w.length - 4 && !cut; k++) if (lib.vocab.has(w.slice(0, k)) && lib.vocab.has(w.slice(k))) cut = [w.slice(0, k), w.slice(k)]; // "trigeminalnerve"
+    // a misprint of the book gives way to the word it stands for
+    const near = alike(lib, w), first = near[0], best = first && (near.find((x) => x[2] > first[2] * 3 && apart(x[0], first[0], 1) <= 1) || first); let cut = null; if (!best || best[1] > 1) for (let k = 4; k <= w.length - 4 && !cut; k++) if (lib.vocab.has(w.slice(0, k)) && lib.vocab.has(w.slice(k))) cut = [w.slice(0, k), w.slice(k)]; // "trigeminalnerve"
     if (cut) { out.push(...cut); names.push(cut.join(" ")); continue; }
     if (!best) { out.push(w); odd.push(w); continue; }
     if (apart(w, [...PLAIN].find((p) => apart(w, p, 1) <= 1) || "", 1) < best[1]) { out.push(w); continue; } // "suply" is supply
-    const put = [best[0]], other = near.find((x) => x[1] - best[1] < 0.5 && lib.stem(x[0]) !== lib.stem(best[0])); if (other) put.push(other[0]); // two names are equally close: both are looked for
-    out.push(...put); names.push(...put);
+    const put = [best[0]], other = near.find((x) => x !== best && x[1] - best[1] < 0.5 && lib.stem(x[0]) !== lib.stem(best[0])); if (other) put.push(other[0]); // two names are equally close: both are looked for
+    out.push(...put); names.push(...put.filter((x) => x === best[0] || apart(x, best[0], 1) > 1));
   }
   return { text: names.length ? out.join(" ") : question, names: [...new Set(names)].filter((n) => !PLAIN.has(n)), odd };
 }
