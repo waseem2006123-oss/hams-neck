@@ -29,7 +29,7 @@ Free 3D anatomy of the head and neck. It opens in the browser, needs no account,
 - New surfaces: wet muscle with bright strands that runs softly into white tendon, bone with fine pores, glossy vessels, smooth cartilage and discs. The pores fade out when you come close, and are left out of the cut skull and the landmarks, so they are never mistaken for an opening
 - New light: a white studio around the model. The background stays dark; View, Background has a white one
 - The torn rims of the muscles run smoothly (`edges.mjs`, points moved by 1.5 mm at most)
-- The picture stays as sharp while you zoom and turn as when it stands still. Only the very weakest phones still move with simpler surfaces, in the same colours and light
+- The picture is as sharp while you zoom and turn as when it stands still, on every device and at any speed. A weaker device gets fewer points in the whole picture, moving and still alike
 
 **2026-12-31: every detail of the course pages.** The course pages of the anatomy book (1 to 27, 31 to 72, 89 to 96, 108 to 121, 145 and 146) were read line by line and compared with the app.
 
@@ -93,7 +93,7 @@ Do not edit the `site` folder by hand: the build writes it.
 | `skin.js` | Colours and surface of bone, muscle and the rest |
 | `studio.js`, `cap.js` | Light and shadows, and the cut face of the bone |
 | `sw.js` | Offline use |
-| `light-shader.js`, `room.js`, `env.bin` | The quick surface for weak devices, and the light of the room worked out beforehand (`bake-env.mjs`) |
+| `room.js`, `env.bin` | The light of the room, worked out beforehand (`bake-env.mjs`) |
 | `worker.js`, `geo.js`, `codec.js`, `gunzip.js`, `noise.js` | Unpack the model away from the screen, so nothing stops while it loads |
 | `light.mjs`, `courses.js` | Run by the build: a light and a fine version of every layer, and the courses of nerves and vessels |
 | `visits.js` | Counts visits, without names |
